@@ -273,9 +273,15 @@ def selftest():
     # when substitution/culture_category/container all fire on the same clue before
     # retrieval_candidates() is even called. The real hit is appended LAST (maximally
     # disadvantaged by insertion order) and is the ONLY one of the 31 with a score.
-    synonym_noise = [{'answer': candidates.norm('טבעת') + str(i), 'mechanism': 'substitution',
+    # synthetic non-words (NOT 'רומח' itself, found 2026-11-29 to be a confounded fixture:
+    # the real word happens to be a tier-2 corpus answer in today's lexicon, which alone
+    # outranks the noise's mechanism-granted tier-1 floor regardless of score, making the
+    # control pass for the wrong reason -- a selftest fragility, not a rank_candidates()
+    # bug. 'קקקק9' is guaranteed tier-0 (not a real lex() member), isolating the signal
+    # under test, same style as the mechanism_ok check two selftest blocks above this one.
+    synonym_noise = [{'answer': candidates.norm('קקקק') + str(i), 'mechanism': 'substitution',
                        'fodder': None} for i in range(30)]
-    scored_hit = {'answer': candidates.norm('רומח'), 'mechanism': 'retrieval', 'fodder': None,
+    scored_hit = {'answer': candidates.norm('קקקק') + 'hit', 'mechanism': 'retrieval', 'fodder': None,
                   'retrieval_score': 4.37}
     ranked = rank_candidates(synonym_noise + [scored_hit], [4], max_n=5)
     survived = any(c['answer'] == scored_hit['answer'] for c in ranked)
@@ -285,7 +291,7 @@ def selftest():
     # and the control: WITHOUT a score (same shape, score defaults to 0.0 like the noise),
     # insertion order alone buries it -- confirms the test is actually exercising the new
     # key, not passing for some unrelated reason.
-    unscored_hit = {'answer': candidates.norm('רומח'), 'mechanism': 'retrieval', 'fodder': None}
+    unscored_hit = {'answer': candidates.norm('קקקק') + 'hit', 'mechanism': 'retrieval', 'fodder': None}
     ranked_control = rank_candidates(synonym_noise + [unscored_hit], [4], max_n=5)
     buried = not any(c['answer'] == unscored_hit['answer'] for c in ranked_control)
     print(f'  SAME hit with no score, same insertion position, is buried: {buried} '
