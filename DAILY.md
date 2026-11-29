@@ -52,6 +52,8 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **`solve_pass.rank_candidates()`: retrieval_score tertiary tie-break (NEW 2026-11-16, offline -- directly fixes the `rank_candidates()` tie-break gap PR #122 found but left unfixed)** | **Directly reproduced PR #122's regression on a fresh transcription + a freshly re-crawled corpus (mordo 18,299 raw / 17,396 parsed, smaller than #122's 66k but enough to reproduce the exact mechanism): 2026-06-26 17A `רומח` IS found by `retrieve_defs.candidates()` (rank 4/25, confirmed one of ~33 weapon-synonym answers a SINGLE external mordo document lists, all sharing that document's one BM25 score -- `retrieve_defs.candidates()` scores per DOCUMENT, not per answer) but `rank_candidates()`'s top-25 cutoff drops it (`candidates.py recall ... --ranked`: 0.0%/0/28, vs bare 3.6%/1/28, `{'retrieval': 1}`).** Fixed the discarded signal: `retrieval_candidates()`/`defspan_retrieval_candidates()` were computing `retrieve_defs`' BM25 score and then THROWING IT AWAY (`for a, _score in hits`) before this run; now carried through as `retrieval_score` on each candidate dict and read by `rank_candidates()` as a THIRD sort key (after the tier floor, after split_ok, before the pre-existing `len(fodder)` catch-all) -- see `rank_candidates()`'s own docstring for the full mechanism and its citation of Lin & Yang (SIGIR 2019, arXiv:1807.05798) on exactly this failure shape in IR generally. **PROVEN to work mechanically, via a new selftest (`solve_pass.py selftest`) that reproduces the ~30-tied-synonym shape on synthetic data**: a scored hit appended LAST among 30 unscored same-floor candidates survives a tight `max_n=5` truncation (True), and a CONTROL -- the identical hit with no score, same position -- is buried (True), proving the fix and not some unrelated effect is what rescues it. **MEASURED FLAT on recall@N for the two real puzzles available (2026-06-26, 2026-05-29, 56 clues combined): `--ranked` recall is IDENTICAL before and after this fix on BOTH puzzles (2026-06-26: 0.0%/0/28 both; 2026-05-29: 7.1%/2/28 both, confirmed by `git stash`/`git stash pop` A-B comparison on the same corpus) -- no regression, but no rescue either.** Root-caused why, not just reported: directly inspected `רומח`'s full ranked neighborhood -- every one of the ~20 weapon-synonym candidates ranked above it this run shares its exact tie-break score too (all from the one document), so the tie-break I added cannot separate them from EACH OTHER; what is actually excluding `רומח` is a SENIOR sort key, `lexicon_tier` (several sibling weapons, e.g. `אקדח`/`גרזנ`/`מקלע`, are ALSO previously-used corpus crossword answers, tier>=2, while `רומח` is "only" a plain dictionary word, tier=1) -- a real, legitimate signal this fix does not and should not override. The fix DOES do real, verified work one level down: directly confirmed the new key correctly re-interleaves `retrieval_candidates()`'s and `defspan_retrieval_candidates()`'s two independently score-sorted lists by their shared score instead of concatenating them as two separate stable-sort runs (own insertion order within each), which is a genuine, previously-silent ordering bug independent of today's one headline clue. AUDITED: `lexicon.held_out_answers()`, `substitutions.held_out()`, `retrieve_defs.held_out()` all directly confirmed (computed set difference, not assumed) to block all 56 gold answers across both puzzles; `רומח`'s 2 matching mordo documents both confirmed `pid=None` (external, not this project's own train-split pairings); no forbidden reads (gold from the sanctioned 14across scrape, 52/52 puzzles this run; clue text from the two public CDN images only); no implausible jump (every number here is either an exact reproduction or a disclosed zero-point delta). All affected selftests (`solve_pass.py` incl. 2 new checks, `candidates.py`, `retrieve_defs.py`, `lexicon.py`, `substitutions.py`, `prove.py`) re-run clean | not yet a target -- a real, selftest-proven infrastructure fix with a disclosed null effect on the two puzzles measured; the concrete next step is a puzzle/clue where two PRECISION_MECHANISMS candidates tie at the SAME `lexicon_tier` too, which is the actual precondition for this specific tie-break to change an outcome -- see log |
 
 | **Candidate recall@N, FULL COMBINED mechanism pool (NEW 2026-11-27, offline — the first true full-backlog consolidation: every genuinely-unique generator from every still-open PR, reconciled onto one branch, measured together for the first time)** | **3.6% (1/28), UNCHANGED** on 2026-05-29 (18th+ independent transcription, 28/28 clues, 0 enum mismatches against both the real 14across gold answer lengths AND `grid_tools.py validate` — both pass clean). avg candidates/clue 24.8 (up against `max_n=25` itself — `windowstats` shows the window-scan tier alone now exceeds max_n on **27/28 clues (96%)**, up from PR #132's own 9/28 measured on a smaller mechanism set, confirming truncation is an even bigger factor now that every mechanism is combined). The single hit is the same long-standing 2D `יחפניות` anagram. Same number with `--ranked` (wide-pool-then-rank) on. This directly reproduces PR #131's own 2026-11-25 finding (gematria+container+charade combined, also flat at 3.6%) now with the FULL set (also segment/double-definition/defspan-retrieval/abbreviation/homophone×2/anagram-phrase/edgespan) — not an artifact of an incomplete pool. **A concrete byproduct of doing the union properly**: PR #120's `anagram_split_candidates` (2-part-enum multi-word anagram) was checked directly against the already-present `anagram_phrase_candidates` (2026-10-01) and found to be REDUNDANT — empirically verified on PR #120's own selftest fixture, `anagram_phrase_candidates` already finds the identical answer in both word orders, since it is in fact a superset (it tries every 2-way split, not just the enum's own exact split) and is unconditionally wired into `generate()`. Not ported; see PR body | not a target — diagnostic; this is the first measurement of the UNION, and it is flat, pointing (consistent with PR #128's device-census and PR #131's own conclusion) at definition-fit (queue item 9), not remaining device-coverage, as the next lever |
+| **Candidate recall@N, ORACLE crossing pattern (NEW 2026-11-28, offline, diagnostic UPPER BOUND, not a live number)** | **32.1% (9/28)** on 2026-05-29, vs the SAME puzzle's blind baseline 3.6% (1/28) — every OTHER clue assumed at its gold answer (a perfect sweep's ceiling), bucketed by how many crossing letters the grid's own topology supplies: 1-2 known 66.7% (4/6), 3+ known 22.7% (5/22). All 9 hits via `pattern_candidates`, all plain priority-1 hspell dictionary words (audited, not leaked). NOT comparable to the blind recall@N row above as a same-metric before/after; it is a ceiling, never reachable mid-solve. **2026-11-29 UPDATE, see the row below**: this measurement is now reproduced as the `--no-pattern-segment` ablation baseline (still 32.1%/9/28, unchanged by construction) | not yet a target — diagnostic, see log |
+| **Candidate recall@N, ORACLE crossing pattern + `pattern_segment_candidates` (NEW 2026-11-29, offline — closes 2026-11-28's own disclosed next step: split a multi-part crossing pattern at the enum boundary and match each segment against the lexicon independently, since plain `pattern_candidates` does one WHOLE-answer lookup and is structurally blind to a multi-part answer that is not itself a lex() member)** | **35.7% (10/28), UP from the 32.1% (9/28) `--no-pattern-segment` baseline on the SAME puzzle/corpus/run** — +1 hit, 10 across `דבריאמת` (gold, split `דבר`+`יאמת`, both real independent lex() members, neither the full concatenation itself a member). The gain lands in the "3+ known" bucket specifically (22.7%→27.3%), the bucket 2026-11-28 flagged as weakest and multi-part-dominated — the predicted direction. ROOT-CAUSED a real truncation-priority bug found while measuring, not just reported: with `pattern`/`pattern_segment_candidates` in their original position (after segment/container/charade/culture/retrieval/defspan_retrieval/double_def), `pattern_segment_candidates` DID find gold for 10 across in its own uncapped output (rank 463 of an 868-candidate raw pool) but `segment_candidates` alone had already filled all 25 of the default `max_n` slots before pattern/pattern_segment were ever appended — the same truncation-priority failure mode this file has hit repeatedly since 2026-08-20. Fixed by moving `pattern`/`pattern_segment_candidates` to run FIRST in `generate()`, ahead of even homograph/substitution — a crossing-constrained lexicon lookup is the most targeted signal available when a pattern exists at all. Blind recall@N (`pattern=None`, every `recall_eval()` call) confirmed UNCHANGED, 3.6% (1/28) — the reorder is a no-op when there is no pattern, as designed. AUDITED: `lexicon.held_out_answers()` confirmed (computed) to block all 28 of this puzzle's own gold answers (`gold_norm - blocked` empty); the two pieces `דבר`/`יאמת` confirmed ordinary lex() members (tiers 3/1) and the full string `דבריאמת` confirmed NOT itself a lex() member (which is why plain `pattern_candidates` could never reach it — a genuinely new capability, not a leaked shortcut). No forbidden reads: gold came from bootstrap's sanctioned 14across scrape (52/52 puzzles this run), clue text transcribed fresh from the public CDN image (`data/images/2026-05-28.jpg`), 0/28 enum mismatches against both the real gold lengths and `grid_tools.py validate`. No implausible jump: +3.6pp, well under the ~15-point suspicion bar. New selftests (4 cases: the segment combination itself, the single-part no-op, the one-unmatchable-segment empty-result case, and the `generate()` wiring with/without a pattern) + all 10 pre-existing affected selftests re-run clean | not yet a target — a real, measured, root-caused positive result on n=1 clue/1 puzzle; see log for the full trace |
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
@@ -137,7 +139,39 @@ whether this daily routine should keep running as-is, run on a longer interval, 
 until someone can clear the queue. Flagged to the user directly again this run via
 notification, with the growth trend as the concrete new reason, not a repeat for its own sake.
 
-Last lever added (2026-11-27): **a true full-backlog consolidation (Part 1 of this run's
+Last lever added (2026-11-29): **`pattern_segment_candidates` — split a multi-part
+crossing pattern at the enum boundary and match each segment against the lexicon
+independently, closing 2026-11-28's own disclosed next step.** Merged PR #133 (the
+85-PR backlog consolidation, 2026-11-27) and PR #134 (the oracle crossing-pattern
+diagnostic, 2026-11-28) onto one branch first (both had branched from the same main
+commit; resolved by keeping both sides' additive content — see the merge commit).
+MEASURED on 2026-05-29 (fresh transcription, 0/28 enum mismatches against both real
+14across gold lengths and `grid_tools.py validate`): oracle recall@N **32.1% (9/28) ->
+35.7% (10/28)**, +1 hit (10 across `דבריאמת`), concentrated in the "3+ known" bucket
+2026-11-28 flagged as weakest. Found and fixed a real truncation-priority bug along the
+way: the new mechanism found gold in its own uncapped output but a higher-volume
+mechanism (`segment_candidates`) had already filled the default `max_n=25` window before
+pattern/pattern_segment ever got appended — moved both to run FIRST in `generate()`.
+Blind recall@N (what every `recall_eval()` call measures) confirmed unchanged at 3.6%
+(1/28), since the reorder is a no-op without a pattern. See the state table and log for
+the full measurement, audit, and root-cause trace.
+
+Previous lever (2026-11-28): **crossing-letter-conditioned candidate generation —
+measured, for the first time, whether `candidates.py`'s `pattern_candidates()` (wired
+through `generate()` since 2026-08-06 but never once exercised by `recall_eval()`)
+actually helps once crossing letters are available**, motivated by Chatterjee 2026,
+"Darmok" (arXiv:2611.13557): "+33 to +50 percentage-point solve-rate jump at >=3 known
+[crossing] letters" for an LLM cryptic solver. Added `crossing_pattern()` +
+`oracle_pattern_recall()` (new `oracle` CLI subcommand): builds each clue's crossing
+pattern from every OTHER clue's gold answer via the grid's own checked-cell topology,
+bucketed by known-letter count. MEASURED on 2026-05-29: blind 3.6% (1/28) -> oracle
+32.1% (9/28), all 9 hits via `pattern_candidates`, all audited non-leaked plain
+dictionary words. Named its own next step (closed above): split a multi-part pattern at
+the enum boundary, since `pattern_candidates` does one whole-word lookup and cannot
+reach the 11/28 multi-part/charade answers in this puzzle no matter how many letters are
+known. See the state table and log for the full result.
+
+Previous lever (2026-11-27): **a true full-backlog consolidation (Part 1 of this run's
 task) + the mandatory combined recall@N measurement (Part 2), not a new mechanism.** Full
 detail of which PRs were checked and how is in the process-alert update above; this
 entry covers the measurement and audit.
@@ -3966,8 +4000,18 @@ not another mechanism for item 1.
    lexicon separately (mirrors what `split_candidates` already does for OUTPUT, not input)
    — DONE 2026-11-29, see the 2026-11-29 log entry and (l) below.
    **(l) [NEW 2026-11-29] `pattern_candidates` gained per-segment matching for multi-part
-   enums under a known crossing pattern** — closes (k)'s own named next step. See the
-   state table and the 2026-11-29 log entry for the measured effect.
+   enums under a known crossing pattern** — closes (k)'s own named next step.
+   MEASURED POSITIVE: oracle recall@N 32.1% (9/28) -> 35.7% (10/28) on 2026-05-29, +1 hit
+   (10 across `דבריאמת`, a two-word combination neither piece's full concatenation is
+   itself a lex() member of). Also found and fixed a real truncation-priority bug: the
+   new mechanism's own hit was initially buried past `max_n=25` by `segment_candidates`'
+   higher-volume output, fixed by moving pattern/pattern_segment to run first in
+   `generate()`. Blind recall@N (every `recall_eval()` call) confirmed unchanged, 3.6%
+   (1/28) — a no-op without a pattern, as designed. See the state table and the
+   2026-11-29 log entry for the full measurement, audit, and root-cause trace. Next
+   concrete step if revisited: a second puzzle's data point (n=1 clue so far), and/or
+   wiring `use_pattern_segment`'s crossing-pattern source into a live `sweep.py` re-crack
+   pass rather than only the offline oracle diagnostic.
 2. ~~Definition-span detection~~ — TRIED 2026-08-19, NEGATIVE. See log and "already
    tried" below. Do not re-attempt without a fundamentally different signal (not
    indicator-word density).
@@ -10406,3 +10450,123 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   adjacent-vector or verifier-vs-self-consistency questions flagged above, both explicitly
   deferred to a future lever; did not merge or otherwise act on any open PR (none were
   open at the start of this run).
+
+- 2026-11-29: **first order of business: the PR backlog.** `list_pull_requests` showed
+  18+ open PRs (#104-#134), none merged since 08-30 — the same standing problem nine-plus
+  prior entries have already flagged, now joined by a genuinely new symptom: #133
+  (2026-11-27's 85-PR consolidation) and #134 (2026-11-28's oracle diagnostic) both
+  branched from the SAME main commit, so neither contains the other's work. Merged both
+  onto one branch (`daily/2026-11-29-work`) before touching anything else: `git merge
+  pr-133` fast-forwarded cleanly, `git merge pr-134` conflicted in `DAILY.md`,
+  `RESEARCH.md`, `solver/candidates.py` (3 hunks — the CLI docstring, two selftest
+  blocks, two CLI dispatcher `elif` arms). Resolved every conflict by keeping BOTH sides'
+  content (additive in every case — no hunk required choosing one side over the other),
+  in chronological order for the two append-only log files. One real mistake made and
+  caught mid-process, disclosed rather than hidden: a debugging `git checkout <branch> --
+  solver/candidates.py` command (used to compare the pre-merge behavior of a selftest
+  failure) silently reverted the file's already-resolved merge content back to pr-133
+  alone, discarding the oracle/`crossing_pattern` additions; caught by grepping for
+  `oracle_pattern_recall` turning up empty, re-did the 3-way merge with `git merge-file`
+  against the real merge-base this time instead of hand-editing conflict markers again.
+  Also found and fixed ONE real, pre-existing selftest bug while verifying the merge
+  (unrelated to the merge itself): `solve_pass.py`'s retrieval_score tie-break selftest
+  used a real word (`רומח`) as its "no score" CONTROL fixture, which today's lexicon
+  happens to carry as a tier-2 corpus answer — outranking the noise on `lexicon_tier`
+  alone regardless of score, so the control passed for the wrong reason. Swapped it for a
+  synthetic non-word, matching the style of the mechanism_ok check two blocks above it.
+  All 10 affected selftests re-run clean after the real merge; committed
+  (`334971d4f`) before any further work, so the merge itself is attributable and
+  reviewable independent of today's lever.
+
+  RESEARCH (see RESEARCH.md for the full entry): one short, targeted search —
+  "crossword constraint satisfaction candidate pruning cryptic clue segment lexicon
+  lookup 2026" — before implementing 2026-11-28's own named next step. No 2026-specific
+  work on this exact combination; background hits (Proverb/Dr.Fill, a 2021 reverse-
+  dictionary WordNet baseline, a 2025 Wordle CSP paper) were each either already known to
+  this project or used a different mechanism (clue-text or definition lookup, not a
+  crossing-PATTERN lookup). No external source describes segmenting a crossing pattern at
+  enum boundaries for cryptic candidate generation specifically — today's
+  `pattern_segment_candidates()` is this project's own idea, not a literature transfer.
+
+  LEVER: closed 2026-11-28's own disclosed next step, queue item 1(k)/(l). Added
+  `pattern_segment_candidates(pattern, enum, max_out=200)` to `solver/candidates.py`:
+  splits a multi-part crossing pattern at the enum boundary, runs `pattern_candidates()`
+  on each segment independently (a real lexicon-membership lookup, not a blind scan), and
+  combines per-segment real words via `itertools.product` (lazy, so the `max_out` cap is
+  cheap even when the uncapped product would be huge) into full candidate answers. Wired
+  into `generate()` behind a new `use_pattern_segment` toggle (default True), gated the
+  same way as every other mechanism — a no-op whenever `pattern` is None, i.e. free and
+  invisible to every existing blind `recall_eval()` measurement. 4 new selftest cases
+  (the segment combination itself using real `שלום`+`עולם` lexicon words, the single-part
+  no-op, the one-unmatchable-segment empty-result case, and `generate()`'s wiring with/
+  without a pattern), independent of any puzzle's gold data per this file's own
+  discipline.
+
+  Transcribed 2026-05-29 (19th+ independent transcription) fresh from
+  `data/images/2026-05-28.jpg` at 3-5x crop zoom, reading the "אופקי" box and the
+  "אנכי"/across-tail column separately (the setter's own documented column-wrap trap).
+  Gold came directly from bootstrap's own sanctioned 14across scrape (52/52 puzzles, no
+  bot-check wall this run) rather than the image-fallback technique — the full real crowd
+  explanations are available this run, not just letters. Validated two independent ways,
+  0/28 mismatches either way: every enum sum against the real gold answer length, AND
+  `python3 solver/grid_tools.py validate` against the committed grid's own geometry.
+
+  MEASURED (executed). First reproduced 2026-11-28's own number exactly as a cross-check:
+  `oracle --no-pattern-segment` -> 32.1% (9/28), `{'pattern': 9}`, identical bucket
+  breakdown (1-2 known 66.7%/4/6, 3+ known 22.7%/5/22) — confirms today's independent
+  transcription and corpus state reproduce yesterday's baseline. `oracle` (pattern_segment
+  ON, original mechanism ordering): STILL 32.1% (9/28), the lever's first measurement
+  came back flat. Dug past the flat number before accepting it (this file's own
+  discipline): directly queried `pattern_segment_candidates()` on every one of the
+  puzzle's 11 multi-part clues and found it fires (non-empty output) on 9/11, INCLUDING
+  finding gold for 10 across (`דבריאמת`) — so the mechanism was not silently broken, its
+  hit was being lost downstream. Traced the loss to `generate()`'s own truncation:
+  `pattern_segment_candidates` found gold at raw rank 463 of an uncapped 868-candidate
+  pool for that clue, but `segment_candidates` alone had already produced all 25 of the
+  default `max_n=25` window's worth of candidates before pattern/pattern_segment were
+  even appended, in their original position late in `generate()`'s priority order — the
+  same truncation-priority failure mode this file has hit for nearly every mechanism
+  added since 2026-08-20 (anagram_phrase, container_phrase, edgespan, the `--ranked`
+  tie-break fixes...). Fixed by moving the `if pattern:` block (both `pattern_candidates`
+  and `pattern_segment_candidates`) to run FIRST in `generate()`, ahead of even
+  homograph/substitution: a crossing-constrained lexicon lookup is the most targeted
+  signal available whenever a pattern exists at all, more so than a mined substitution
+  table or a curated trigger word. RE-MEASURED after the reorder: **oracle 32.1% (9/28)
+  -> 35.7% (10/28)**, the +1 hit landing in the "3+ known" bucket specifically
+  (22.7%->27.3%, 5/22->6/22) — the bucket 2026-11-28 flagged as weakest and multi-part-
+  dominated, the predicted direction. Confirmed the reorder is a no-op for the metric
+  every other lever in this file is judged by: blind `recall --no-culture --no-retrieval`
+  and full-defaults `recall` both reproduce 3.6% (1/28) exactly, before and after.
+
+  AUDITED (mandatory gate). `lexicon.held_out_answers()` confirmed (computed, not
+  assumed) to block all 28 of this puzzle's own gold answers, `gold_norm - blocked`
+  empty. The new hit's two pieces (`דבר` tier 3, `יאמת` tier 1) confirmed ordinary,
+  non-held-out lexicon members; the full string `דבריאמת` confirmed NOT itself a lex()
+  member (grepped directly) — which is exactly why plain `pattern_candidates` could never
+  reach it regardless of crossing letters, and confirms this is a genuinely new
+  capability rather than a leaked shortcut through some other tier. No forbidden reads:
+  gold from bootstrap's sanctioned 14across scrape, clue text from the public CDN image
+  only, no answers-site or verbatim-clue search. Implausibility check: the oracle gap
+  this run moved (+3.6pp, 32.1%->35.7%) is well under the ~15-point suspicion bar — not
+  flagged. All 10 selftests touched or adjacent to this change (`candidates.py` incl. 4
+  new cases, `lexicon.py`, `prove.py`, `substitutions.py`, `retrieve_defs.py`,
+  `solve_pass.py`, `constraint_solve.py`, `deffit.py`, `device_census.py`, `defspan.py`)
+  re-run clean.
+
+  HONEST READ: a real, measured, root-caused positive result — but n=1 (one clue, one
+  puzzle) is a thin base, and the gain is an UPPER-BOUND diagnostic (every other clue
+  assumed solved), not a live-solve number; nothing today wired this into
+  `sweep.py`/`solve_pass.py`'s actual re-crack loop, which only ever has PARTIAL
+  crossings mid-solve, not the oracle's full set. The found-and-fixed truncation bug is
+  arguably the more durable contribution: it was silently capping `pattern_candidates`
+  itself too (not just the new segment version) in the same way every prior truncation
+  fix in this file's history has had to be found and fixed one mechanism at a time.
+
+  NOT DONE, honestly: did not re-measure any other puzzle (2026-05-29 only, to keep this
+  run to one puzzle's transcription-plus-audit cycle); did not wire this into a live
+  `sweep.py` re-crack pass (today's number is an offline oracle diagnostic, not a live
+  measurement — the natural next check per (l) above); did not act on the DAILY.md-as-
+  leak-vector finding (still open, flagged since 2026-08-30); did not merge any of the
+  18+ open PRs (#104-#134) — only the project owner can; opened ONE new PR for today's
+  branch, which supersedes #133 and #134 (both now redundant with it) and should be
+  merged or closed alongside them.

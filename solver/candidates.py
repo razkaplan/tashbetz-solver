@@ -288,6 +288,9 @@ CLI:
       # grid's own topology actually supplies per slot. See the module comment above
       # oracle_pattern_recall() for why this is a different, previously-unmeasured
       # question from plain `recall`.
+  python3 solver/candidates.py oracle data/dataset/clues.jsonl data/grids/<date>.json eval --no-pattern-segment
+      # ablation (2026-11-29): drop pattern_segment_candidates() -- see its own
+      # docstring for why a multi-part enum needs this in addition to pattern_candidates()
   python3 solver/candidates.py selftest
 """
 import sys, os, re, json, itertools
@@ -1705,6 +1708,52 @@ def pattern_candidates(pattern):
             for w in words if len(w) == L and rx.match(w)]
 
 
+def pattern_segment_candidates(pattern, enum, max_out=200):
+    """Multi-part enum under a known crossing pattern: split the pattern at the enum
+    boundaries and match each segment against the lexicon INDEPENDENTLY, then combine
+    per-segment real words into a full candidate answer.
+
+    Closes 2026-11-28's own disclosed next step (DAILY.md queue item 1(k)/oracle
+    measurement): pattern_candidates() does one WHOLE-answer lexicon lookup, so it is
+    structurally blind to a multi-part/charade answer (not itself a lex() member) no
+    matter how many crossing letters are known — that oracle run found the "3+ known"
+    bucket scoring LOWER than "1-2 known" specifically because it is dominated by
+    multi-part answers pattern_candidates cannot reach at all. This generalizes the
+    same whole-word lookup to each enum segment, mirroring what split_candidates()/
+    phrase_split() already do for OUTPUT candidates (accept an answer that is a
+    concatenation of independently-real words) but applied here to the INPUT pattern.
+
+    Requires every segment to have at least one matching lexicon word, or returns []
+    (no segment with zero candidates can ever complete). Capped at max_out combinations
+    — a segment with few/no known letters can match hundreds of same-length lexicon
+    words, and the product across 2-3 such segments multiplies fast; itertools.product
+    is lazy, so the cap is cheap even when the uncapped product would be huge, same
+    rationale segment_candidates()/charade_candidates() already use for their own caps.
+    """
+    if len(enum) < 2 or not pattern:
+        return []
+    cells = [c for c in pattern if c != ' ']
+    if len(cells) != sum(enum):
+        return []
+    segments, i = [], 0
+    for n in enum:
+        segments.append(''.join(cells[i:i + n]))
+        i += n
+    per_segment = []
+    for seg in segments:
+        hits = pattern_candidates(seg)
+        if not hits:
+            return []
+        per_segment.append([h['answer'] for h in hits])
+    out = []
+    for combo in itertools.product(*per_segment):
+        out.append({'answer': ''.join(combo), 'mechanism': 'pattern_segment',
+                     'fodder': pattern, 'split': list(combo)})
+        if len(out) >= max_out:
+            break
+    return out
+
+
 def split_candidates(cands, enum):
     """Multi-part enum: split each hit at the enum boundary, flag if both pieces
     are real words (the precondition for prove.py's word_order to succeed)."""
@@ -1789,7 +1838,7 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
              use_abbreviation=True, use_phrase=True, use_anagram_phrase=True,
              use_container_phrase=False, use_substitution_phrase=True,
              use_segment=True, use_segment_substitution=True, use_gematria=True,
-             use_edgespan=True):
+             use_edgespan=True, use_pattern_segment=True):
     """Diverse candidates for one clue. Never consults the answer.
 
     Mechanism order here is a PRIORITY order, not just an accumulation order: dedup +
@@ -1894,9 +1943,29 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
     carrying that puzzle's one hit was never near the truncation boundary, so the reorder
     had no way to move that specific number; kept ON by default (free when it doesn't
     matter, real when it does) rather than treated as proven, consistent with every other
-    neutral-or-positive toggle in this function."""
+    neutral-or-positive toggle in this function.
+    `use_pattern_segment` (2026-11-29, closes 2026-11-28's oracle-measurement queue item
+    1(k)) gates `pattern_segment_candidates` -- see its own docstring. Only ever produces
+    anything when `pattern` is given AND len(enum)>1 (a multi-part enum); a no-op (and
+    free) in every blind recall_eval() call, since those never pass a pattern.
+    `pattern`/`pattern_segment_candidates` go FIRST, ahead of even homograph/substitution
+    (2026-11-29, found while measuring the lever above): a crossing-constrained lexicon
+    lookup is the single most targeted source available when a pattern exists at all --
+    MEASURED on 2026-05-29 (10 across, oracle pattern): pattern_segment_candidates()
+    found gold (`דבריאמת`) at raw rank 463 of an uncapped 868-candidate pool, but
+    `segment_candidates()` alone had already filled all 25 of the default max_n slots
+    (`{'segment_charade': 25}`) by the time this block ran in its ORIGINAL position (after
+    segment/container/charade/culture/retrieval/defspan_retrieval/double_def) -- the exact
+    truncation-priority failure mode this file has hit for nearly every mechanism added
+    since 2026-08-20. Moving pattern/pattern_segment first does not change what either
+    produces, only whether a later, high-volume mechanism can crowd them out of max_n
+    before a caller ever sees them."""
     target_len = sum(enum)
     cands = []
+    if pattern:
+        cands += pattern_candidates(pattern)
+        if use_pattern_segment:
+            cands += pattern_segment_candidates(pattern, enum)
     cands += homograph_candidates(clue_text, target_len)
     cands += substitution_candidates(clue_text, target_len, use_3part=use_substitution_3part,
                                       use_4part=use_substitution_4part,
@@ -1920,8 +1989,6 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
         cands += defspan_retrieval_candidates(clue_text, target_len)
     if use_double_def:
         cands += double_definition_candidates(clue_text, target_len)
-    if pattern:
-        cands += pattern_candidates(pattern)
     window_cands = []
     window_cands += anagram_candidates(clue_text, target_len)
     if use_anagram_phrase:
@@ -2258,7 +2325,7 @@ def crossing_pattern(key, sl, cellmap, gold):
 
 
 def oracle_pattern_recall(dataset_path, grid_path, split=None, max_n=25, use_culture=True,
-                           use_retrieval=True):
+                           use_retrieval=True, use_pattern_segment=True):
     sys.path.insert(0, HERE)
     import grid_tools
     grid = json.load(open(grid_path))['grid']
@@ -2274,6 +2341,7 @@ def oracle_pattern_recall(dataset_path, grid_path, split=None, max_n=25, use_cul
     total = hit = 0
     buckets = {}
     misses = []
+    by_mechanism = Counter()
     for r in rows:
         key = (r['clue_number'], r['direction'])
         g = gold.get(key)
@@ -2281,8 +2349,12 @@ def oracle_pattern_recall(dataset_path, grid_path, split=None, max_n=25, use_cul
             continue
         pattern, known = crossing_pattern(key, sl, cellmap, gold)
         cands = generate(r['clue_text'], r['enum'], pattern=pattern, max_n=max_n,
-                          use_culture=use_culture, use_retrieval=use_retrieval)
-        found = any(c['answer'] == g for c in cands)
+                          use_culture=use_culture, use_retrieval=use_retrieval,
+                          use_pattern_segment=use_pattern_segment)
+        hit_cands = [c for c in cands if c['answer'] == g]
+        found = bool(hit_cands)
+        if found:
+            by_mechanism[hit_cands[0]['mechanism']] += 1
         total += 1
         hit += found
         bucket = '0' if known == 0 else '1-2' if known <= 2 else '3+'
@@ -2294,6 +2366,7 @@ def oracle_pattern_recall(dataset_path, grid_path, split=None, max_n=25, use_cul
     return {
         'total': total, 'hit': hit,
         'recall': hit / total if total else 0.0,
+        'by_mechanism': dict(by_mechanism),
         'buckets': {k: {'hit': v[0], 'total': v[1], 'recall': v[0] / v[1] if v[1] else 0.0}
                     for k, v in sorted(buckets.items())},
         'misses': misses,
@@ -2552,6 +2625,50 @@ def selftest():
     found = any(h['answer'] == norm('שלום') for h in hits)
     print(f'  found שלום matching pattern של?ם: {found} (expected True)')
     ok &= found
+
+    print('--- pattern_segment_candidates (2026-11-29): a multi-part enum under a known '
+          'crossing pattern is matched SEGMENT BY SEGMENT against the lexicon, reaching '
+          'a two-word combination plain whole-answer pattern_candidates cannot (שלום+עולם '
+          'is not itself a lex() member) ---')
+    seg_hits = pattern_segment_candidates('של?ם?ולם', [4, 4])
+    combo_found = any(h['answer'] == norm('שלום') + norm('עולם') for h in seg_hits)
+    print(f'  שלוםעולם found by combining the two segments\' own real-word matches: '
+          f'{combo_found} (expected True)')
+    ok &= combo_found
+    all_real = all(h['answer'][:4] in lex() and h['answer'][4:] in lex() for h in seg_hits)
+    print(f'  every combination is two independently-real lexicon words: {all_real} '
+          f'(expected True)')
+    ok &= all_real
+
+    print('--- pattern_segment_candidates: a single-part enum is a no-op (whole-pattern '
+          'lookup already covers it; this mechanism only exists for len(enum)>1) ---')
+    single = pattern_segment_candidates('של?ם', [4])
+    print(f'  single-part enum returns []: {single == []} (expected True)')
+    ok &= single == []
+
+    print('--- pattern_segment_candidates: one all-unmatchable segment means no '
+          'combination can complete, so the whole call returns [] rather than a '
+          'partial/garbage result ---')
+    none_hits = pattern_segment_candidates('זזזז?ולם', [4, 4])
+    print(f'  unmatchable first segment (זזזז, no real 4-letter word) yields []: '
+          f'{none_hits == []} (expected True)')
+    ok &= none_hits == []
+
+    print('--- pattern_segment_candidates: wired into generate() only when a pattern is '
+          'given, a no-op for the blind (pattern=None) call every recall_eval() uses ---')
+    blind = generate('זזזז?ולם זזזז?ולם', [4, 4], pattern=None, max_n=500,
+                      use_culture=False, use_retrieval=False)
+    no_segment_mech = not any(c['mechanism'] == 'pattern_segment' for c in blind)
+    print(f'  no pattern_segment candidate without a pattern: {no_segment_mech} '
+          f'(expected True)')
+    ok &= no_segment_mech
+    with_pattern = generate('זזזז זזזז', [4, 4], pattern='של?ם?ולם', max_n=500,
+                             use_culture=False, use_retrieval=False)
+    has_segment_mech = any(c['answer'] == norm('שלום') + norm('עולם')
+                            and c['mechanism'] == 'pattern_segment' for c in with_pattern)
+    print(f'  with a pattern, שלוםעולם appears via pattern_segment: {has_segment_mech} '
+          f'(expected True)')
+    ok &= has_segment_mech
 
     print('--- substitution device: one clue word\'s mined substitute covers the full length ---')
     # injected table, independent of the live corpus — same discipline as the mechanical
@@ -3451,15 +3568,20 @@ def main():
         rest = sys.argv[2:]
         use_culture = '--no-culture' not in rest
         use_retrieval = '--no-retrieval' not in rest
-        rest = [a for a in rest if a not in ('--no-culture', '--no-retrieval')]
+        use_pattern_segment = '--no-pattern-segment' not in rest
+        rest = [a for a in rest if a not in
+                ('--no-culture', '--no-retrieval', '--no-pattern-segment')]
         dataset_path = rest[0] if len(rest) > 0 else 'data/dataset/clues.jsonl'
         grid_path = rest[1] if len(rest) > 1 else None
         split = rest[2] if len(rest) > 2 else None
         os.chdir(ROOT)
         res = oracle_pattern_recall(dataset_path, grid_path, split, use_culture=use_culture,
-                                     use_retrieval=use_retrieval)
+                                     use_retrieval=use_retrieval,
+                                     use_pattern_segment=use_pattern_segment)
         print(f"oracle recall@N: {res['hit']}/{res['total']} = {res['recall']:.1%}  "
-              f"(use_culture={use_culture}, use_retrieval={use_retrieval})")
+              f"(use_culture={use_culture}, use_retrieval={use_retrieval}, "
+              f"use_pattern_segment={use_pattern_segment})")
+        print('hits by mechanism:', res['by_mechanism'])
         print('by known-crossing-letter bucket:')
         for bucket, b in res['buckets'].items():
             print(f"  {bucket} known: {b['hit']}/{b['total']} = {b['recall']:.1%}")

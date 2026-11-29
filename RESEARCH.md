@@ -3585,3 +3585,34 @@ the OTHER clues' gold answers via the grid's own checked-cell topology) and meas
 recall@N bucketed by how many crossing letters the puzzle's own grid structure supplies,
 replicating Darmok's bucketing methodology in this project's very different
 (non-LLM, mechanical-lexicon) architecture.
+
+## 2026-11-29
+
+Short, targeted search before implementing 2026-11-28's own named next step (split a
+multi-part crossing pattern at the enum boundary and match each segment against the
+lexicon separately): **"crossword constraint satisfaction candidate pruning cryptic
+clue segment lexicon lookup 2026"** (WebSearch, standard mode). No 2026-specific work on
+this exact combination turned up. Background-only hits, all either already known to this
+project or non-transferable:
+- Proverb (2002) and Dr. Fill's candidate-database-then-CSP architecture — already the
+  acknowledged inspiration for PLAN_V2.md item A (global constraint optimization), not
+  new information.
+- A 2021 cryptic-clue paper (arXiv:2104.08620) tries a reverse-dictionary WordNet lookup
+  on the clue's first/last words, filtered by length — the closest match to today's
+  "segment lookup" idea, but it is a whole-CLUE-text lookup (a definition-span guess),
+  not a crossing-PATTERN lookup; this project's own `pattern_segment_candidates()` (see
+  DAILY.md) needs real crossing letters to work at all, which this baseline does not use
+  or need. Different mechanism, not a transferable technique.
+- A 2025 Wordle CSP paper (arXiv:2510.02855) reports constraint propagation shrinking the
+  candidate space 94.7% after initial guesses — directionally consistent with today's own
+  finding (a crossing-constrained lexicon lookup vastly outperforms a blind one, 3.6% ->
+  32-36% recall@N on the oracle ceiling) but for Wordle's fixed 5-letter single-word
+  puzzle, not a multi-part cryptic answer; no technique transfers beyond the general
+  intuition both projects already independently confirm on their own data.
+
+**Transfer: none actionable beyond what 2026-11-28 already found.** No external source
+describes segmenting a crossing PATTERN (as opposed to a clue's text or a definition) at
+enum boundaries for cryptic candidate generation — today's `pattern_segment_candidates()`
+appears to be this project's own idea, derived from its own oracle measurement rather
+than literature, consistent with the standing finding across many prior research passes
+that this setter's specific gaps are not covered by published, transferable work.
