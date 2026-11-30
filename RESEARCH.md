@@ -3616,3 +3616,42 @@ enum boundaries for cryptic candidate generation — today's `pattern_segment_ca
 appears to be this project's own idea, derived from its own oracle measurement rather
 than literature, consistent with the standing finding across many prior research passes
 that this setter's specific gaps are not covered by published, transferable work.
+## 2026-11-30
+
+Targeted search before wiring 2026-11-29's own disclosed next step (the oracle-measured
+`pattern_segment_candidates()` gain was never wired into a LIVE re-crack pass, only an
+offline full-crossing diagnostic): **"crossword cryptic solver candidate ranking
+combinatorial pruning lexicon frequency score 2026"** (WebSearch, standard mode). Mostly
+background already known to this project (arXiv:2406.09043 "Language Models are
+Crossword Solvers", arXiv:2506.04824/2412.09012 LLM cryptic-clue work, Cryptonite
+baselines) — none 2026-dated, none addressing this specific problem. One hit worth
+recording:
+- A WordNet-based rule system (background hit, pre-2024, surfaced via the Cryptonite/
+  arXiv:2104.08620 lineage already noted 2026-11-29) ranks a large raw candidate set by
+  (1) character-level multiset overlap with the REST of the clue, (2) bigram overlap via
+  modified Levenshtein distance, (3) insertion order — i.e. it does not try to shrink a
+  combinatorial candidate pool by constraint alone, it generates broadly then SCORES
+  before truncating. Potentially transferable, not attempted today (see below for why).
+
+**Why this search, and what it answers.** Wiring `pattern_segment_candidates()` into
+`solver/sweep.py` (today's implementation, below) immediately exposed a problem the
+offline oracle diagnostic never could, because that diagnostic only checks set
+MEMBERSHIP (is gold anywhere in the pool?) and never asks whether the pool is SHORT
+enough to be useful. `sweep.py`'s own "lead" field predates this lever by three months
+(2026-08-08) and was deliberately designed to show only 1-5 lexicon fits, on the
+reasoning that a short list is what makes a lead worth a human's attention. Measured on
+2026-05-29 (see DAILY.md): wherever `pattern_segment_candidates()` fires at all on a
+real (oracle-crossing) slot, its raw output is 43-200 candidates, not 1-5 — ten to forty
+times over the existing threshold's ceiling, EVERY time it fires, not occasionally. The
+WordNet ranking approach above is the one piece of literature that addresses exactly
+this shape of problem (score first, truncate second, rather than hope the raw pool is
+already short) — but its signal (surface-text character/bigram overlap with the clue)
+is designed for a non-cryptic reverse-dictionary lookup, not a crossing-pattern lookup
+with no clue-text role at all in `pattern_segment_candidates()`'s own search; porting it
+here would need inventing a NEW scoring signal (e.g. per-segment lexicon-tier/corpus-
+frequency, or `retrieve_defs.score_answer()` against the clue text, re-applied post hoc
+to a pool that was never retrieval-shaped to begin with), not a drop-in transfer.
+**Judged out of scope for today's single lever**: ranking the pool is a different,
+non-trivial sub-problem from wiring the generator into the live tool at all, and
+conflating the two would mean neither gets a clean, attributable measurement. Recorded
+here as the concrete next step (see DAILY.md's queue) rather than attempted today.

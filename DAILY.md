@@ -16,6 +16,7 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | Accurate fulfilment (yield) | 55% (unchanged, not re-run today) | ~67% |
 | Best single puzzle | 2026-05-29: 95% / 71% / 68% ✓ all targets | |
 | Hardest puzzle | 2026-06-05: 100% / 43% / 43% | coverage stuck |
+| **`sweep.py` live lead-field recall (new, offline-but-through-the-real-tool, not the oracle diagnostic) — queue item 1(l)** | **2026-11-30, FIRST measurement: 0/28 clues changed** (oracle-crossing simulation, 2026-05-29, all-other-clues-committed per slot, run through the actual `sweep.py report` CLI/`sweep_once()`, not a duplicate of `candidates.oracle_pattern_recall()`): the pre-existing single-word lead field alone fires on 7/28 slots (correct on 5) under its own `1<=len(fits)<=5` display cap; wiring `pattern_segment_candidates()` into the SAME field, SAME cap, changes NEITHER count — 0 slots flipped either direction. Root cause measured, not assumed: every one of the 8 oracle-crossing slots where `pattern_segment_candidates()` fires at all produces 43-200 raw candidates (capped at `max_out=200`), 9-40x over the lead field's own 5-candidate display ceiling, so the union is suppressed back to `''` every single time the new mechanism contributes anything nonzero (confirmed directly: clue 10 across, the exact slot 2026-11-29's offline oracle credited with its one `pattern_segment` hit, computes 200 raw candidates here too and so still shows no lead) | not yet a target — diagnostic; see log for why this is a volume mismatch (the field's 1-5 cap was tuned for the old mechanism's typical sparsity) rather than a crash or a leak, and RESEARCH.md for the one researched-but-not-attempted next step (rank before capping) |
 | **Candidate recall@N (new, offline, mechanical only)** | **3.6% (1/28)**, avg 11.6 candidates/clue (capped), on 2026-05-29 — UNCHANGED after adding substitution+homograph mechanisms. **2026-10-08, full defaults (mechanical+culture+retrieval) on a freshly transcribed 2026-05-15: 0.0% (0/28), avg 14.0 candidates/clue** — a new puzzle for this diagnostic, previously only used for live blind trials (2026-08-22, 0/2 precision), now also flat on the offline candidate-gen measure. **2026-10-09, an 11th independent transcription of 2026-05-29 (mechanical-only, post-consolidation regression check): 3.6% (1/28), reproduces exactly** | not yet a target — diagnostic |
 | **Candidate recall@N with `container_candidates` added (new, offline, mechanical — the container/insertion device, ~10-12% of clues per PLAYBOOK.md, previously pure verification infra with no generator)** | **3.6% (1/28), UNCHANGED** on 2026-05-29 (re-transcribed fresh, 28/28 clues, 0 enum mismatches) — mechanism fired on only 1/28 clues (2 raw candidates, 0 gold hits); avg candidates/clue unchanged at 11.6. CONFOUNDED, disclosed: 14across was fully unreachable this run (the same hard wall since 2026-08-19), so `sub_fwd()` — the mined-substitution half of this mechanism's fragment source, and the SAME source `substitution_candidates()` already depends on — was empty, and `substitution_candidates()` itself also scored 0 fires this run (by-mechanism breakdown: only `anagram` hit at all). Not a clean test of the device; only its corpus-free destem/literal-word fragment half was exercised. Offline selftest (not gold-linked; found by scanning the real committed lexicon, not a synthetic fixture) confirms the mechanism correctly derives a real dictionary word (מכות + מל spliced at an interior position -> ממלכות). **SECOND measurement, 2026-09-11 (an independently-written duplicate implementation, see 2026-09-12's log entry for the branch-hygiene story): 0.0% (0/28) on 2026-06-05** — fired on 0/28 clues; root-caused via the puzzle's own crowd explanation that its one real container clue (16A, קטלנ) needs SYNONYM substitution (בית~קן, "the judge"~טל) that a literal-clue-word-only design cannot reach. **THIRD, 2026-09-12: see log — the two independent implementations were reconciled (the merged version already unions literal/destemmed clue words with `sub_fwd()`'s mined synonyms, confirmed by a new selftest proving the synonym-only path fires) and re-measured**. **FOURTH, 2026-09-13: added a THIRD fragment source (role/category ENTITY lookup, reusing `culture_category_candidates`' CATEGORY_TRIGGERS + culture.json) and re-measured on a freshly re-transcribed 2026-05-29 (9th independent transcription, 28/28 clues, 0 enum mismatches, 0/15 solved-recap grid-pattern mismatches): STILL 3.6% (1/28), UNCHANGED** — container fired on only 1/28 clues (9 across, 2 candidates, both from the pre-existing literal/destemmed source, 0 from entity), same as the very first (confounded) 2026-09-03 measurement. This time the substitution half was ALSO empty (14across hard-walled again, 0/52 after 10 tries — killed and worked entirely from the image-fallback technique), but the ENTITY half is NOT corpus-dependent (culture.json is committed, not gitignored) and this run PROVED it actually exercises real data: 2 clues had a category-trigger word (1 across "שירה"->song, 16 down "סופר"->author) and the entity source generated 2,863 and 645 candidate fragments respectively from culture.json's real song/author namelists — genuinely large fragment pools, not a silent no-op — but NONE of them combined with another clue word's fragment into a real lexicon word via container splicing on this puzzle. A real, clean (unconfounded for this source specifically), single-puzzle negative result: the generator capability now exists and is proven to fire on real data, it simply didn't help THIS puzzle's THIS run. Wall-clock cost negligible (17.57s -> 17.60s for the full 28-clue eval, despite the large fragment counts, since container_candidates' own length-based filtering keeps the outer/inner pairing loop cheap). AUDIT finding worth its own line: culture.json's RAW (unfiltered) entity lists contain 2 of this puzzle's 28 gold answers (`ישפרחימ`/"יש פרחים" under `song`, `טליגוטליב`/"טלי גוטליב" under `politician`) — both correctly EXCLUDED by `culture()`'s existing held-out filter (confirmed directly: filtered `culture()` output has zero overlap with this puzzle's gold set) — the filter is doing real, necessary work, not a no-op. `lexicon.held_out_answers()` and `retrieve_defs.held_out()` also both confirmed to block all 28 gold answers. A DIFFERENT, independently-written mechanical container generator was ALSO shipped on 2026-09-23 (PR #67, `daily-improve-20260923`, branched from stale main and unaware this device already existed) — its own measurement (3.6%→3.6%, fired 3/28 clues) is a genuine duplicate of this line, root-caused and disclosed as such in 2026-09-24's log entry rather than folded in (folding it in would REGRESS this richer three-source version to a literal-word-only one). **FIFTH recurrence, 2026-09-29 (PR #72, `claude/container-candidates-20260929`, branched from main BEFORE #71's consolidation landed and so unaware container_candidates already existed at all): yet another independent, literal-word-only reimplementation, measured 0.0% (0/28) on 2026-06-05** — consistent in direction with this line's own history but not folded into the code here either, for the same reason as #67: it would regress the three-source version. See 2026-09-30's consolidation log entry | not yet a target — diagnostic; re-measure on a puzzle with real crowd explanations (for the substitution source) AND a clue whose entity fragment actually completes a real word (for the new entity source) before calling either half dead |
 | **Candidate recall@N with `retrieval_candidates` added (new, offline, BM25 definition retrieval)** | **7.1% (2/28)** on 2026-05-29 (up from 3.6%); **SECOND puzzle, 2026-08-26: 0.0% (0/18) → 5.6% (1/18)** on 2026-06-26 (partial, 18/28 clues); **THIRD puzzle, 2026-08-27: 0.0% (0/19) → 0.0% (0/19), UNCHANGED** on 2026-07-10; **2026-08-28, RE-MEASURED on 2026-05-29 with a GROWN corpus (mordo re-crawled 13,646 raw pairs vs 9,685; `note.co.il` crawled for the first time this project's lifetime, 829 pairs): 3.6% (1/28) → 10.7% (3/28)**, up from the 7.1% this exact puzzle scored with the smaller corpus; **2026-08-29, RE-MEASURED 2026-07-10 with an EVEN BIGGER corpus (mordo 25,350 raw / 24,361 parsed, up from 13,646/12,890; note.co.il 970 fetched out of 1,301 discovered): 0.0% (0/19) → 0.0% (0/19), STILL UNCHANGED**; **2026-08-30, RE-MEASURED 2026-06-26 — this time FULLY transcribed (28/28 clues, closing 2026-08-26's 18/28 partial gap) and with a MASSIVELY grown corpus (mordo 66,443 raw / 62,403 parsed, up from 25,350/24,361 — the blogspot feed has grown 2.6x again; note.co.il 1,001 fetched out of 1,301 discovered, up from 970/1301): 0.0% (0/28) → 14.3% (4/28)** — the highest recall this diagnostic has ever measured on any puzzle, and the largest single-puzzle point gain, from 4 independently-audited external hits (מניע, רומח, בובדילנ, ברסמכא); **2026-09-25, FIFTH puzzle, FRESH transcription (2026-07-31, 14across fully walled site-wide so gold came via image-fallback): 0.0% (0/28) → 14.3% (4/28)**, tying 2026-08-30's high, corpus essentially unchanged in size (mordo 66,689/62,554 vs 66,443/62,403 — the feed has plateaued) yet a fresh puzzle still found 4 new external hits (ננה, בולמיה, בורגיבה, ברי); **2026-09-27, RE-MEASURED 2026-07-10 A FOURTH TIME — this time also FULLY transcribed (28/28 clues, up from 19/28 all three prior attempts stopped at) against a freshly rebuilt corpus (mordo 20,697 raw / 19,761 parsed; note.co.il 301/301 parsed): 0.0% (0/28) → 0.0% (0/28), STILL UNCHANGED**, avg candidates/clue nearly doubled (9.6→19.4) with no new hit — see log | not yet a target — diagnostic; 8 independent measurements on 5 puzzles, 5 positive + 3 flat, confirming corpus growth is puzzle-dependent (rescued 2026-05-29 twice, 2026-06-26 once, and 2026-07-31 on first measurement; never moved 2026-07-10 across FOUR corpus sizes now — the flattest, most-repeated negative result this lever has produced) |
@@ -139,7 +140,115 @@ whether this daily routine should keep running as-is, run on a longer interval, 
 until someone can clear the queue. Flagged to the user directly again this run via
 notification, with the growth trend as the concrete new reason, not a repeat for its own sake.
 
-Last lever added (2026-11-29): **`pattern_segment_candidates` — split a multi-part
+Last lever added (2026-11-30): **wired `pattern_segment_candidates()` into
+`solver/sweep.py` — the live re-crack worklist tool a real solve session actually
+calls — closing 2026-11-29's own disclosed gap ("did not wire this into a live
+sweep.py re-crack pass; today's number is an offline oracle diagnostic, not a live
+measurement").** `sweep.py`'s own "lead" field (2026-08-08) used to be a hand-rolled
+single-whole-word regex scan over `lex()`, duplicating `pattern_candidates()`'s logic
+by hand and structurally blind to a multi-part answer no matter how many crossing
+letters are known — exactly the gap 2026-11-28/29's oracle diagnostic measured and
+closed, but only inside that offline, every-other-clue-solved diagnostic. Added
+`enum_lookup()` (reads each slot's enum from `puzzle.json`'s own `clues` key,
+app/server.py's existing shape; `{}` gracefully when absent, so an older puzzle.json
+degrades to the prior behavior instead of crashing) and `segment_leads()` (delegates to
+`candidates.pattern_segment_candidates()`), unioned into the same `lead` field the old
+single-word scan already populates, under the SAME `1<=len<=5` display cap (a
+deliberately conservative choice — see MEASURED below for why). 2 new selftest blocks
+(4 fixture checks: `enum_lookup`'s shape-reading and its graceful absence, `segment_leads`'
+three edge cases, and an end-to-end `sweep_once()` case using a fully-crossing-pinned
+שלום+עולם fixture — kept deterministic on purpose, since an earlier partially-pinned
+version of the same fixture hit the exact combinatorial-volume problem described below
+and would have made the selftest itself corpus-size-dependent).
+
+RESEARCH (see RESEARCH.md): one targeted search on candidate-pool ranking/pruning
+before implementing — no 2026-dated work on this specific problem; one pre-2024
+WordNet-based cryptic baseline ranks a broad candidate pool by surface-text character/
+bigram overlap rather than relying on constraints alone to keep it short, which is the
+right SHAPE of fix for today's own finding (see below) but needs a new scoring signal
+invented for this project's crossing-pattern-only search, not a drop-in transfer —
+recorded as the concrete next step, not attempted today.
+
+Transcribed 2026-05-29 (yet another independent transcription — the 20th+ of this
+project's history) fresh from `data/images/2026-05-28.jpg`, reading the "אופקי" box and
+the "אנכי"/across-tail column separately (the setter's own documented column-wrap
+trap); this transcription additionally RESOLVED a column-wrap case in the wild rather
+than just avoiding it: clue 13 across's clue text splits exactly at the column boundary
+("בני טוב" ends the אופקי column, "כמלחין" starts the very next line of the אנכי/
+across-tail column before clue 15 begins), confirmed correct only because the combined
+text's enum (4) matches the real gold answer length — the right-column fragment alone
+had no enum at all, which is what makes this trap easy to transcribe as a truncated,
+wrong clue 13 if the next column isn't cross-read. Bootstrap ran fully clean this run:
+52/52 puzzles via 14across on the first attempt (no bot wall), so gold for 2026-05-29
+came directly from `data/answers/by_date/2026-05-29.json` rather than the image-
+fallback technique. Validated two independent ways, 0/28 mismatches either way: every
+enum sum against the real gold answer length, AND `solver/grid_tools.py validate`
+against the committed grid's own geometry.
+
+MEASURED (executed). First reproduced 2026-11-29's own oracle number exactly, as a
+cross-check that today's independent transcription and the unmerged branch's corpus
+state agree: `candidates.py recall --no-culture --no-retrieval` -> 3.6% (1/28),
+unchanged; `candidates.py oracle` -> 35.7% (10/28), `{'pattern': 9, 'pattern_segment':
+1}`, identical to yesterday's number. Then measured `sweep.py` itself, end to end, the
+same way: for each of the 28 clues, built an engine.json committing all 27 OTHER
+clues to their real gold answers and leaving the one under test blank (the same oracle-
+crossing methodology `oracle_pattern_recall()` already uses, applied through the real
+CLI tool instead of a duplicate measurement function), and compared the `lead` field
+before/after today's change. **Result: 0/28 changed.** Before: 7/28 slots get a
+non-empty lead (5 correct). After: identically 7/28 slots (identically the same 5
+correct) — `pattern_segment_candidates()` does fire on 8 of the 28 oracle-crossing
+slots (confirmed directly, including clue 10 across, the exact slot yesterday's oracle
+credited with its one `pattern_segment` hit), but EVERY one of those 8 firings produces
+43-200 raw candidates against the field's existing `1<=len<=5` cap — not occasionally
+over the ceiling, always 9x-40x over it. The cap silently swallows the new mechanism's
+entire contribution on this puzzle, every time it has anything to say. This is NOT a
+regression (no previously-shown lead was pushed out either — the two capped sets are
+byte-identical) and NOT a bug (the selftest's own fully-pinned fixture proves the
+wiring surfaces a correct multi-part answer when the pool is small enough) — it is a
+genuine volume mismatch between a mechanism designed for `generate()`'s 25-200-candidate
+pools and a display field designed around the old mechanism's typical 0-11-candidate
+sparsity.
+
+AUDITED (mandatory gate). Held-out safety needs no new check: `segment_leads()`
+delegates entirely to `candidates.pattern_segment_candidates()`, which already draws
+from `candidates.lex()` (`lexicon.load()`, unconditionally held-out-filtered on its
+corpus/private_defs/culture tiers) — the same safe lexicon every other mechanism in
+this file already relies on, not a new membership source. `lexicon.held_out_answers()`
+confirmed to block all 28 of this puzzle's own gold answers, `gold_norm - blocked`
+empty. No forbidden reads: gold from bootstrap's own sanctioned 14across scrape, clue
+text from the public CDN image only. Implausibility check: n/a, nothing moved (0/28 is
+the most literally unsuspicious result this file's own ~15-point rule could ask for).
+All 7 affected/adjacent selftests (`sweep.py` incl. 2 new blocks, `candidates.py`,
+`lexicon.py`, `prove.py`, `substitutions.py`, `retrieve_defs.py`) re-run clean; blind
+`recall` and `oracle` both reproduce exactly, confirming the change is inert for every
+number this file is otherwise judged by (`sweep.py` sits outside `generate()`'s own
+call graph entirely).
+
+HONEST READ: the literal gap 2026-11-29 named ("wire this into a live sweep.py
+re-crack pass") is closed in code, tested, and provably non-regressing — but closing it
+surfaced a MORE specific, and arguably more useful, finding than "it works now": the
+oracle diagnostic's upper bound is reachable in principle through this tool, but not
+through its current narrow lead FORMAT, because the two mechanisms differ in candidate-
+pool shape by nearly two orders of magnitude. Simply raising the cap was tried
+informally while building this fixture (see the selftest's own docstring) and rejected
+without shipping it: a 6-known/2-unknown version of the same fixture produced 33 raw
+combinations from only 2 unknown letters, and every real firing on this puzzle produces
+far more than that — a wider cap does not turn this into a short, actionable list, it
+turns the "lead" concept into a raw dump, defeating the field's own stated purpose
+("a short list is what makes a lead worth a human's attention"). Shipping the
+conservative (same-cap) version keeps the lead field meaningful at the cost of not yet
+realizing the oracle's measured upper bound live.
+
+NOT DONE, honestly: did not attempt a wider cap or a ranking/scoring step for segment
+leads (named above and in RESEARCH.md as the real next step: SCORE the pool - e.g. by
+`retrieve_defs.score_answer()` against the clue text, or by per-segment lexicon tier -
+then cap, rather than cap a raw unordered pool); did not re-measure any other puzzle
+(2026-05-29 only); did not act on the DAILY.md-as-leak-vector finding (still open since
+2026-08-30); did not merge any of the 19+ open PRs (#104-#135) — only the project owner
+can; opened ONE new PR for today's branch, which supersedes #135 (and transitively
+#133/#134) and should be merged alone rather than alongside them.
+
+Previous lever (2026-11-29): **`pattern_segment_candidates` — split a multi-part
 crossing pattern at the enum boundary and match each segment against the lexicon
 independently, closing 2026-11-28's own disclosed next step.** Merged PR #133 (the
 85-PR backlog consolidation, 2026-11-27) and PR #134 (the oracle crossing-pattern
@@ -10570,3 +10679,23 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   18+ open PRs (#104-#134) — only the project owner can; opened ONE new PR for today's
   branch, which supersedes #133 and #134 (both now redundant with it) and should be
   merged or closed alongside them.
+- 2026-11-30: **wired `pattern_segment_candidates()` into `solver/sweep.py`'s live
+  lead field**, closing 2026-11-29's own disclosed gap ("did not wire this into a live
+  sweep.py re-crack pass"). PR backlog: 19+ open (#104-#135), none merged since 08-30 —
+  the standing problem, not re-litigated in depth today; branched from the latest
+  (`daily/2026-11-29-work`, PR #135) rather than stale main, per this file's own
+  branching-hygiene fix. Full detail (research, implementation, measurement, audit,
+  honest read, not-done) is in the "Last lever added" section above the table, not
+  duplicated here: in short, the wiring is correct and selftested (a deterministic
+  fully-crossed fixture proves it surfaces a real multi-part answer no whole-word scan
+  could), but measured end-to-end on 2026-05-29 through the real `sweep.py` CLI
+  (oracle-crossing simulation, all-other-clues-committed per slot): **0/28 clues
+  changed** — `pattern_segment_candidates()` fires on 8/28 slots but produces 43-200 raw
+  candidates every time, 9-40x over the lead field's existing 1-5 display cap, so the
+  cap silently swallows its entire contribution. Not a regression (identical 7/28
+  fire-rate and 5/28 correctness before and after) and not a bug (selftest proves
+  correctness in isolation) — a genuine volume mismatch between what the generator
+  produces and what the display threshold can show. Next step, researched but not
+  attempted (RESEARCH.md): rank the segment pool (e.g. `retrieve_defs.score_answer()`
+  against the clue text, or per-segment lexicon tier) before capping, rather than cap a
+  raw unordered pool.
