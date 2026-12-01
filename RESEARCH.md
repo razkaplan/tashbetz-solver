@@ -3655,3 +3655,53 @@ to a pool that was never retrieval-shaped to begin with), not a drop-in transfer
 non-trivial sub-problem from wiring the generator into the live tool at all, and
 conflating the two would mean neither gets a clean, attributable measurement. Recorded
 here as the concrete next step (see DAILY.md's queue) rather than attempted today.
+
+## 2026-12-01
+
+Picking up yesterday's own disclosed next step directly ("rank before capping" — the
+exact phrase the 2026-11-30 entry above landed on). Two searches (WebSearch, standard
+mode): **"crossword solver candidate ranking pruning ambiguous answer pool 2026"** and
+**"cryptic crossword solver wordplay candidate scoring frequency prior language model
+2025 2026"**.
+
+- **Cruciform (arXiv:1611.02360)** — background already known to this project by name
+  (Berkeley-lineage work), but re-read today specifically for its VARIABLE SELECTION
+  heuristic, not its QA model: it picks which clue to fill next by the MARGIN between
+  its best-scored candidate and the runner-up, not by raw candidate count or presence
+  alone. This is a genuinely different idea from what today's lever implements (which
+  ranks WITHIN one slot's pool, never compares across slots) and not attempted today —
+  but it is a real, concrete candidate for `solver/sweep.py`'s own worklist ORDERING
+  (today's `sweep_once()` still sorts purely by `-crossings`; a slot whose top lead
+  beats its runner-up by a wide score margin is plausibly a better re-crack target than
+  one with more crossings but five tied-priority leads). Recorded as a next step, not
+  built — it changes which slot the agent looks at first, not the correctness of any
+  one lead, so it would need its own attributable measurement.
+- **Dr.Fill / WebCrow (same search, background)** — WebCrow's own documented regret is
+  pruning too aggressively by category and shrinking the candidate list it needed;
+  directionally this project's existing caution (never promote a lead to committed,
+  `prove.py` gate on every commit regardless of rank) already avoids that specific
+  failure mode structurally, not just by convention.
+- **"Proving that Cryptic Crossword Clue Answers are Correct" (Andrews & Witteveen,
+  ICML 2025, arXiv:2407.08824)** — resurfaced by the second search; not new to this
+  project's reasoning (SOLVE_PROTOCOL.md's PROOF GATE already cites "formalise wordplay
+  as code, verify by execution" as its own adapted lineage) but worth re-confirming
+  directly: that paper's verifier ranks candidates by whether a generated proof program
+  EXECUTES successfully, not by any frequency/corpus prior — i.e. published cryptic-
+  solver work in this exact space treats ranking and proof-verification as the SAME
+  step (a candidate that doesn't verify isn't ranked at all), whereas this project keeps
+  them deliberately separate (`sweep.py`'s lead field is pre-proof-gate triage, never
+  itself a commit). No change indicated; recorded because it is a direct hit on the
+  proof-gate design this project already uses, worth knowing it is still the current
+  published approach on this exact task a year on.
+- No 2026-dated hit on frequency-prior candidate scoring specifically; the field still
+  appears to center on LLM zero-shot solving (Saha et al., NAACL 2025, arXiv:2412.09012)
+  rather than classical ranked-candidate-pool techniques, consistent with every prior
+  research pass's own finding that most published crossword-AI work does not target
+  this project's wordplay-formalisation-first design.
+
+**Transfer: the per-segment lexicon-tier scoring signal already judged the right shape
+yesterday is what got built today (see DAILY.md) — plain priority-tier ranking, no new
+external technique needed for that part.** Cruciform's margin-based slot ORDERING is the
+one new, concrete, not-yet-attempted idea this pass surfaced; it is a worklist-ordering
+change, not a candidate-ranking one, so it is queued separately rather than folded into
+today's lever.
