@@ -9,22 +9,47 @@ many verified letters it now has, with its pattern, the surviving-or-dead status
 engine's old suggestion, and any unique lexicon fit (flagged as a lead, not an answer).
 The agent re-cracks the top slots WITH the letters and must pass prove.py as always.
 
+[2026-11-30] MULTI-PART LEADS via candidates.pattern_segment_candidates(): this tool's
+own lead field used to be a single whole-word regex scan over lex() for the slot's full
+length — exactly `candidates.pattern_candidates()`'s logic, duplicated here by hand, and
+structurally blind to a multi-part/charade answer (not itself one lex() member) no matter
+how many crossing letters are known. That gap is exactly what 2026-11-28's offline ORACLE
+diagnostic (candidates.py oracle, DAILY.md) measured and 2026-11-29's
+pattern_segment_candidates() closed — but only inside that offline diagnostic, which
+assumes every OTHER clue is already solved (an upper bound, never true mid-solve). This
+is the disclosed next step from that run ("did not wire this into a live sweep.py
+re-crack pass"): a real re-crack pass only ever has PARTIAL crossings, so this wires the
+same mechanism into the tool a live solve session actually calls, using whatever
+crossings are ACTUALLY on the board at the time, not an oracle's full set. Requires the
+puzzle.json to carry `clues` (app/server.py's own puzzle.json shape: {'across': [{'num',
+'clue','enum'}, ...], 'down': [...]}) to know each slot's enum; if that key is absent
+(an older puzzle.json with only 'slots'), this degrades to the prior single-word-only
+behavior, not a crash.
+
 CLI:
   python3 solver/sweep.py report <puzzle.json> <engine.json>
+  python3 solver/sweep.py selftest
 """
 import json, os, re, sys
 
-os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+os.chdir(ROOT)
 sys.path.insert(0, 'solver')
 FIN = str.maketrans('ךםןףץ', 'כמנפצ')
 norm = lambda s: re.sub(r'[^א-ת]', '', s or '').translate(FIN)
 
 _LEX = None
 def lex():
+    """word -> priority (0 dict/hwdb default via .get, 2 corpus/private_defs, 3 culture
+    -- see lexicon.load()). Used to be `set(lexicon.load())`, discarding the priority
+    values entirely; kept as a dict now so rank_leads() below can score candidates by
+    it. Every existing caller (`for w in lex()`, `w in lex()`-style membership) is
+    unaffected: dict iteration/containment over its keys behaves identically to a set."""
     global _LEX
     if _LEX is None:
         import lexicon
-        _LEX = set(lexicon.load())
+        _LEX = lexicon.load()
     return _LEX
 
 def load(puzzle_path, engine_path):
@@ -35,6 +60,93 @@ def load(puzzle_path, engine_path):
 
 def key(c): return f"{c['clue_number']}-{c['direction']}"
 
+def enum_lookup(p):
+    """(clue_number, direction) -> enum (list[int]), from puzzle.json's own 'clues' key
+    (app/server.py's shape: {'across': [{'num','clue','enum'}, ...], 'down': [...]}).
+    {} if the puzzle.json predates that key -- callers must treat a miss as 'unknown',
+    not as 'single-part', since a 1-element enum and no enum are different things
+    (the former licenses pattern_segment_candidates with enum=[n], which is a harmless
+    no-op per its own len(enum)<2 guard; the latter must skip it instead)."""
+    out = {}
+    for d, items in (p.get('clues') or {}).items():
+        for c in items:
+            if 'num' in c:
+                out[(c['num'], d)] = c.get('enum')
+    return out
+
+def _segment_hits(pat, enum):
+    """The raw candidates.pattern_segment_candidates() hit dicts (answer + split), or
+    [] whenever it isn't applicable (no enum, single-part enum, or enum sum != pattern
+    length). Factored out of segment_leads() so rank_leads() below can also reach the
+    per-segment `split` field segment_leads() itself discards (it only ever needed the
+    answer strings)."""
+    if not enum or len(enum) < 2:
+        return []
+    sys.path.insert(0, HERE)
+    import candidates
+    cwd = os.getcwd()
+    try:
+        os.chdir(ROOT)
+        hits = candidates.pattern_segment_candidates(pat, enum)
+    finally:
+        os.chdir(cwd)
+    return hits
+
+def segment_leads(pat, enum):
+    """Multi-part leads for a crossing pattern via candidates.pattern_segment_candidates
+    -- the one capability the plain whole-word regex scan below structurally cannot
+    reach (it has no notion of enum boundaries). Returns [] whenever it isn't
+    applicable (no enum, single-part enum, or enum sum != pattern length) rather than
+    raising, so a caller can always just union this into its own single-word fits."""
+    return [h['answer'] for h in _segment_hits(pat, enum)]
+
+def rank_leads(fits, pat, enum, limit=5):
+    """[2026-12-01] Replaces the old all-or-nothing '1<=len(fits|seg_fits)<=5 or show
+    nothing' rule with RANK-THEN-CAP, closing 2026-11-30's own disclosed volume
+    mismatch (PR #136/DAILY.md queue item 1(l)): pattern_segment_candidates() already
+    produces 43-200 raw combinations every time it fires on a real oracle-crossing
+    slot -- 9-40x the old display cap -- so every one of those firings was being
+    suppressed back to '' regardless of whether a correct lead was sitting in there,
+    including the exact slot (10 across, 2026-05-29) the offline oracle diagnostic
+    credited with its one real hit. RESEARCH.md's own standing next-step note after
+    that measurement was "a scoring signal... rank before capping"; this is that.
+
+    Scoring: a whole-word fit is ranked by its own lexicon.load() priority (lex()
+    above). A multi-part combination is ranked by the MINIMUM of its parts' priorities,
+    not their sum or average -- a charade is only as crossword-plausible as its least
+    attested piece, so a combo pairing one well-attested word with one obscure filler
+    should not outrank a combo of two well-attested words just because the obscure
+    piece still carries some nonzero priority. Ties break alphabetically for
+    determinism. Returns (lead_string, total_scored) so a caller can disclose how many
+    candidates were ranked out rather than silently dropping them, the same disclosure
+    discipline every capped mechanism in candidates.py already follows."""
+    words = lex()
+    scored, seen = [], set()
+    for w in fits:
+        if w in seen:
+            continue
+        seen.add(w)
+        scored.append((words.get(w, 0), w, False))
+    for h in _segment_hits(pat, enum):
+        a = h['answer']
+        if a in seen:
+            continue
+        seen.add(a)
+        parts = h.get('split') or []
+        score = min((words.get(part, 0) for part in parts), default=0)
+        scored.append((score, a, True))
+    if not scored:
+        return '', 0
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    top = scored[:limit]
+    any_multi = any(t[2] for t in scored)
+    any_word_top = any(not t[2] for t in top)
+    tag = '' if not any_multi else (' (incl. multi-part)' if any_word_top else ' (multi-part only)')
+    lead = 'lexicon leads' + tag + ': ' + ', '.join(t[1] for t in top)
+    if len(scored) > limit:
+        lead += f' (+{len(scored) - limit} ranked out)'
+    return lead, len(scored)
+
 def sweep_once(p, ents):
     cells = {}
     for c in ents:
@@ -42,6 +154,7 @@ def sweep_once(p, ents):
             for (r, col), ch in zip(p['slots'][key(c)], norm(c['answer'])):
                 cells[(r, col)] = ch
     out = []
+    enum_by_key = enum_lookup(p)
     committed = {key(c) for c in ents if c.get('tier') == 'committed'}
     for c in ents:
         k = key(c)
@@ -60,13 +173,135 @@ def sweep_once(p, ents):
         if crossings >= max(2, len(slot) // 2):
             rx = re.compile('^' + pat.replace('.', '[א-ת]') + '$')
             fits = [w for w in lex() if len(w) == len(slot) and rx.match(w)]
-            if 1 <= len(fits) <= 5:
-                lead = 'lexicon leads: ' + ', '.join(fits)
+            enum = enum_by_key.get((c['clue_number'], c['direction']))
+            lead, _ = rank_leads(fits, pat, enum)
         out.append({'slot': k, 'pattern': pat, 'crossings': crossings,
                     'suggestion': sugg_state, 'lead': lead, 'clue': c.get('clue', '')})
     return sorted(out, key=lambda x: -x['crossings'])
 
+def selftest():
+    """Synthetic fixtures only -- same discipline lexicon.py/candidates.py enforce
+    against embedding a dev/eval answer in tooling. Reuses candidates.py's own
+    pattern_segment_candidates fixture (שלום+עולם, pattern 'של?ם?ולם', enum [4,4]) so a
+    failure here is attributable to THIS file's wiring, not to that mechanism, which has
+    its own selftest already."""
+    ok = True
+
+    print('--- enum_lookup(): reads app/server.py\'s puzzle.json shape, [] when absent ---')
+    p_with = {'clues': {'down': [{'num': 1, 'clue': 'x', 'enum': [4, 4]}],
+                         'across': [{'num': 2, 'clue': 'y', 'enum': [3]}]}}
+    got = enum_lookup(p_with)
+    want = {(1, 'down'): [4, 4], (2, 'across'): [3]}
+    print(f'  {got} == {want}: {got == want} (expected True)')
+    ok &= got == want
+    empty = enum_lookup({'slots': {}})
+    print(f'  no \'clues\' key -> {{}}: {empty == {}} (expected True)')
+    ok &= empty == {}
+
+    print('--- segment_leads(): delegates to candidates.pattern_segment_candidates, '
+          '[] whenever not applicable rather than raising ---')
+    hits = segment_leads('של?ם?ולם', [4, 4])
+    combo = norm('שלום') + norm('עולם')
+    print(f'  {combo} in segment_leads output: {combo in hits} (expected True)')
+    ok &= combo in hits
+    noop = segment_leads('של?ם', [4])
+    print(f'  single-part enum -> []: {noop == []} (expected True)')
+    ok &= noop == []
+    noenum = segment_leads('של?ם?ולם', None)
+    print(f'  no enum -> []: {noenum == []} (expected True)')
+    ok &= noenum == []
+
+    print('--- rank_leads(): RANKS by lexicon priority and caps at `limit`, closing '
+          "2026-11-30's all-or-nothing rule that showed NOTHING once fits|seg_fits "
+          'exceeded 5 candidates, no matter how good one of them was ---')
+    global _LEX
+    saved_lex = _LEX
+    _LEX = {'זזזזז': 0, 'ווווו': 3, 'ממממם': 2, 'ננננן': 1, 'ססססס': 0,
+            'עעעעע': 0, 'פפפפפ': 0}  # 7 fits, old rule shows nothing (>5)
+    fits7 = list(_LEX)
+    lead, total = rank_leads(fits7, '?????', None, limit=5)
+    print(f'  7 fits (old rule: empty string) now yields a non-empty lead: '
+          f'{bool(lead)} (expected True), got {lead!r}')
+    ok &= bool(lead)
+    print(f'  top-priority word ווווו (priority 3) is first: '
+          f'{lead.split(": ", 1)[1].split(", ")[0] == "ווווו"} (expected True)')
+    ok &= lead.split(': ', 1)[1].split(', ')[0] == 'ווווו'
+    print(f'  disclosed total scored == 7, "+2 ranked out" shown: '
+          f'{total == 7 and "+2 ranked out" in lead} (expected True), got {lead!r}')
+    ok &= total == 7 and '+2 ranked out' in lead
+    print(f'  no multi-part tag for a fits-only union: '
+          f'{"multi-part" not in lead} (expected True)')
+    ok &= 'multi-part' not in lead
+    empty_lead, empty_total = rank_leads([], '?', None)
+    print(f'  no fits and no enum -> (\'\', 0): '
+          f'{(empty_lead, empty_total) == ("", 0)} (expected True)')
+    ok &= (empty_lead, empty_total) == ('', 0)
+    _LEX = saved_lex
+
+    print('--- rank_leads(): a multi-part combination IS reachable and ranked alongside '
+          'whole-word fits through the real lexicon (the cross-module scoring path -- '
+          'candidates.py has its own separate lex() cache, not this one); NOT claiming '
+          'it ranks #1 among dozens of other real-word combos sharing the same '
+          'priority tier -- only that it is no longer suppressed to nothing ---')
+    lead2, total2 = rank_leads([], 'של?ם?ולם', [4, 4], limit=200)
+    strong_combo = norm('שלום') + norm('עולם')
+    print(f'  the real שלום+עולם combo is present once enough are kept: '
+          f'{strong_combo in lead2} (expected True)')
+    ok &= strong_combo in lead2
+    print(f'  tagged multi-part only (fits list was empty): '
+          f'{"multi-part only" in lead2} (expected True)')
+    ok &= 'multi-part only' in lead2
+
+    print('--- sweep_once(): end-to-end -- a multi-part lead surfaces for an unsolved '
+          'slot whose own letters (fully pinned by its crossings, oracle-style, to keep '
+          'this fixture deterministic regardless of lexicon size) are two real words '
+          'glued together -- not itself a lex() member, so the OLD whole-word-only lead '
+          'would find nothing here, closing 2026-11-29\'s own disclosed gap '
+          '("did not wire this into a live sweep.py re-crack pass") ---')
+    # Pin ש ל ו מ ע ו ל מ (= שלום+עולם, fully known, 0 unknowns) via eight 1-cell
+    # committed fillers. Zero unknown positions keeps both segments' own lexicon lookup
+    # a plain exact-string membership test (0 or 1 match each), so the combo count is
+    # deterministic however big lex() is -- unlike a partial pattern, where 2+ unknown
+    # positions can combinatorially explode (measured while writing this fixture: an
+    # earlier 6/8-known version of this same fixture produced 33 combos, correctly
+    # suppressed by the same 1-5 cap real single-word leads are already held to).
+    letters = 'שלומעולמ'
+    p = {
+        'slots': {'1-down': [(r, 0) for r in range(8)],
+                  **{f'{900+i}-x': [(i, 0)] for i in range(8)}},
+        'clues': {'down': [{'num': 1, 'clue': 'test', 'enum': [4, 4]}], 'across': []},
+    }
+    ents = [{'clue_number': 1, 'direction': 'down', 'tier': 'blank', 'clue': 'test'}]
+    ents += [{'clue_number': 900 + i, 'direction': 'x', 'tier': 'committed', 'answer': ch}
+             for i, ch in enumerate(letters)]
+    rows = sweep_once(p, ents)
+    row = next(r for r in rows if r['slot'] == '1-down')
+    print(f"  pattern == 'שלומעולמ': {row['pattern'] == 'שלומעולמ'} (expected True), "
+          f"got {row['pattern']!r}")
+    ok &= row['pattern'] == 'שלומעולמ'
+    print(f'  crossings == 8: {row["crossings"] == 8} (expected True)')
+    ok &= row['crossings'] == 8
+    print(f'  {combo} in lead: {combo in row["lead"]} (expected True), got {row["lead"]!r}')
+    ok &= combo in row['lead']
+    print(f'  lead is tagged multi-part only: {"multi-part only" in row["lead"]} '
+          f'(expected True)')
+    ok &= 'multi-part only' in row['lead']
+
+    print('--- sweep_once(): a puzzle.json with no \'clues\' key degrades to the prior '
+          'single-whole-word-only behavior instead of crashing ---')
+    p_old = {'slots': p['slots']}  # no 'clues' key at all
+    rows_old = sweep_once(p_old, ents)
+    row_old = next(r for r in rows_old if r['slot'] == '1-down')
+    print(f'  does not crash, multi-part combo absent: {combo not in row_old["lead"]} '
+          f'(expected True), got {row_old["lead"]!r}')
+    ok &= combo not in row_old['lead']
+
+    print('ALL OK' if ok else 'FAILED')
+    return ok
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == 'selftest':
+        sys.exit(0 if selftest() else 1)
     p, ents = load(sys.argv[2], sys.argv[3])
     print(json.dumps({'recrack': sweep_once(p, ents)}, ensure_ascii=False, indent=1))
 
