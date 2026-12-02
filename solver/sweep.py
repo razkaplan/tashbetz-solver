@@ -26,6 +26,20 @@ puzzle.json to carry `clues` (app/server.py's own puzzle.json shape: {'across': 
 (an older puzzle.json with only 'slots'), this degrades to the prior single-word-only
 behavior, not a crash.
 
+[2026-12-01] RANK-THEN-CAP: the lead field used to be all-or-nothing (show up to 5 fits,
+or nothing at all once there were more). rank_leads()/scored_leads() now rank every
+candidate by lexicon priority before capping, so a real lead is no longer silently
+swallowed by a crowded pool.
+
+[2026-12-02] MARGIN-ORDERED WORKLIST (Cruciform, arXiv:1611.02360, via RESEARCH.md's own
+2026-12-01 disclosed next step): the worklist used to sort purely by -crossings, which
+can rank a slot with five tied-priority leads above one with a single decisive lead and
+fewer crossings. lead_margin() scores each slot by the gap between its best candidate and
+the runner-up (see its own docstring); sweep_once() now sorts by (-margin, -crossings),
+falling back to the old order exactly when no candidate-scoring signal exists to tell two
+slots apart (margin -1 or a genuine tie). This changes WHICH slot the agent looks at
+first, never what candidates a slot has.
+
 CLI:
   python3 solver/sweep.py report <puzzle.json> <engine.json>
   python3 solver/sweep.py selftest
@@ -100,26 +114,16 @@ def segment_leads(pat, enum):
     raising, so a caller can always just union this into its own single-word fits."""
     return [h['answer'] for h in _segment_hits(pat, enum)]
 
-def rank_leads(fits, pat, enum, limit=5):
-    """[2026-12-01] Replaces the old all-or-nothing '1<=len(fits|seg_fits)<=5 or show
-    nothing' rule with RANK-THEN-CAP, closing 2026-11-30's own disclosed volume
-    mismatch (PR #136/DAILY.md queue item 1(l)): pattern_segment_candidates() already
-    produces 43-200 raw combinations every time it fires on a real oracle-crossing
-    slot -- 9-40x the old display cap -- so every one of those firings was being
-    suppressed back to '' regardless of whether a correct lead was sitting in there,
-    including the exact slot (10 across, 2026-05-29) the offline oracle diagnostic
-    credited with its one real hit. RESEARCH.md's own standing next-step note after
-    that measurement was "a scoring signal... rank before capping"; this is that.
-
-    Scoring: a whole-word fit is ranked by its own lexicon.load() priority (lex()
-    above). A multi-part combination is ranked by the MINIMUM of its parts' priorities,
-    not their sum or average -- a charade is only as crossword-plausible as its least
-    attested piece, so a combo pairing one well-attested word with one obscure filler
-    should not outrank a combo of two well-attested words just because the obscure
-    piece still carries some nonzero priority. Ties break alphabetically for
-    determinism. Returns (lead_string, total_scored) so a caller can disclose how many
-    candidates were ranked out rather than silently dropping them, the same disclosure
-    discipline every capped mechanism in candidates.py already follows."""
+def scored_leads(fits, pat, enum):
+    """[2026-12-01, factored out 2026-12-02] The RANK half of RANK-THEN-CAP, split out
+    of rank_leads() below so a caller can see the full ranked (score, word, is_multi)
+    list before it is capped for display -- rank_leads() itself only ever needed the
+    top `limit` of this, but a slot's MARGIN (see lead_margin() below) needs the full
+    list, specifically its first two entries, which a pre-capped string throws away.
+    Same scoring as before, unchanged: a whole-word fit by its own lexicon.load()
+    priority; a multi-part combination by the MINIMUM of its parts' priorities (a
+    charade is only as plausible as its weakest piece); ties break alphabetically for
+    determinism. Sorted best-first; [] when nothing fires."""
     words = lex()
     scored, seen = [], set()
     for w in fits:
@@ -135,9 +139,60 @@ def rank_leads(fits, pat, enum, limit=5):
         parts = h.get('split') or []
         score = min((words.get(part, 0) for part in parts), default=0)
         scored.append((score, a, True))
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    return scored
+
+def lead_margin(scored):
+    """[2026-12-02] Cruciform's (arXiv:1611.02360) variable-selection heuristic,
+    adapted from "which clue to fill next" to "which unsolved slot is worth a human
+    re-crack first": it picks by the SCORE GAP between a slot's best candidate and its
+    runner-up, not by candidate count or crossing count alone -- a slot whose top lead
+    decisively beats the next one is a more trustworthy re-crack target than a slot
+    with more crossings but five tied-priority leads, which is exactly the RESEARCH.md
+    2026-12-01 entry's own disclosed next step ("a worklist-ordering change, not a
+    candidate-ranking one... queued separately"). This is that.
+
+    Defined on the FULL scored_leads() list (pre-cap), since the gap between #1 and #2
+    is thrown away the moment the old rank_leads() truncates to `limit`.
+      - [] (nothing fires): margin = -1, the worst case -- strictly below every slot
+        that has even one lead, whatever that lead's own priority. A slot sweep_once()
+        couldn't even guess at belongs at the BOTTOM of a re-crack worklist, not
+        wherever -1's arithmetic happens to sort it among ties.
+      - one candidate (no runner-up to beat): margin = its own score + 1. Uncontested
+        is the most decisive case there is, so it must outrank every tied, 2+-way
+        case at the SAME top score (whose margin is capped at 0 below) -- +1 is the
+        smallest bump that guarantees that ordering without depending on the lexicon's
+        own priority scale staying small.
+      - 2+ candidates: margin = top score - runner-up score (>= 0, since the list is
+        sorted best-first). Two candidates tied for #1 -> margin 0, the bottom of the
+        "has a lead at all" range, by design: tied-for-best is exactly the case this
+        lever exists to rank BELOW a decisive single lead, per RESEARCH.md's own
+        example (a slot with more crossings but five tied-priority leads)."""
+    if not scored:
+        return -1
+    if len(scored) == 1:
+        return scored[0][0] + 1
+    return scored[0][0] - scored[1][0]
+
+def rank_leads(fits, pat, enum, limit=5):
+    """[2026-12-01] Replaces the old all-or-nothing '1<=len(fits|seg_fits)<=5 or show
+    nothing' rule with RANK-THEN-CAP, closing 2026-11-30's own disclosed volume
+    mismatch (PR #136/DAILY.md queue item 1(l)): pattern_segment_candidates() already
+    produces 43-200 raw combinations every time it fires on a real oracle-crossing
+    slot -- 9-40x the old display cap -- so every one of those firings was being
+    suppressed back to '' regardless of whether a correct lead was sitting in there,
+    including the exact slot (10 across, 2026-05-29) the offline oracle diagnostic
+    credited with its one real hit. RESEARCH.md's own standing next-step note after
+    that measurement was "a scoring signal... rank before capping"; this is that.
+
+    [2026-12-02] Now a thin wrapper over scored_leads() (see above), unchanged in
+    behavior -- the cap-and-format step only. Returns (lead_string, total_scored) so a
+    caller can disclose how many candidates were ranked out rather than silently
+    dropping them, the same disclosure discipline every capped mechanism in
+    candidates.py already follows."""
+    scored = scored_leads(fits, pat, enum)
     if not scored:
         return '', 0
-    scored.sort(key=lambda t: (-t[0], t[1]))
     top = scored[:limit]
     any_multi = any(t[2] for t in scored)
     any_word_top = any(not t[2] for t in top)
@@ -169,15 +224,27 @@ def sweep_once(p, ents):
             alive = len(sugg) == len(slot) and all(pc in ('.', sc) for pc, sc in zip(pat, sugg))
             sugg_state = f'old suggestion {sugg} ' + ('still fits (weak evidence!)' if alive
                           else 'CONTRADICTED by crossings - discard')
-        lead = ''
+        lead, margin = '', -1
         if crossings >= max(2, len(slot) // 2):
             rx = re.compile('^' + pat.replace('.', '[א-ת]') + '$')
             fits = [w for w in lex() if len(w) == len(slot) and rx.match(w)]
             enum = enum_by_key.get((c['clue_number'], c['direction']))
+            # scored_leads() computed once, shared by rank_leads()'s own re-derivation
+            # below and by lead_margin() -- a second, cheap re-scan of the same small
+            # fits/segment lists, not a second lexicon pattern scan.
+            margin = lead_margin(scored_leads(fits, pat, enum))
             lead, _ = rank_leads(fits, pat, enum)
-        out.append({'slot': k, 'pattern': pat, 'crossings': crossings,
+        out.append({'slot': k, 'pattern': pat, 'crossings': crossings, 'margin': margin,
                     'suggestion': sugg_state, 'lead': lead, 'clue': c.get('clue', '')})
-    return sorted(out, key=lambda x: -x['crossings'])
+    # [2026-12-02] MARGIN first, crossings as the tiebreak -- see lead_margin()'s own
+    # docstring for why. A decisive single lead (margin = score+1) now beats a slot
+    # with more crossings but a crowded, tied-priority candidate pool (margin 0); two
+    # slots with the same margin (most commonly two -1's, i.e. no lead at all, before
+    # any candidate-scoring signal exists to tell them apart) still fall back to the
+    # OLD -crossings order, so a puzzle with nothing but no-lead slots sorts exactly
+    # as it always did -- this change can only ever REORDER among slots that already
+    # differ on margin, never regress the no-lead case.
+    return sorted(out, key=lambda x: (-x['margin'], -x['crossings']))
 
 def selftest():
     """Synthetic fixtures only -- same discipline lexicon.py/candidates.py enforce
@@ -295,6 +362,64 @@ def selftest():
     print(f'  does not crash, multi-part combo absent: {combo not in row_old["lead"]} '
           f'(expected True), got {row_old["lead"]!r}')
     ok &= combo not in row_old['lead']
+
+    print('--- lead_margin(): the Cruciform-style score-gap signal, on synthetic '
+          '(score, word, is_multi) lists independent of any real puzzle ---')
+    print(f'  no candidates -> -1 (worse than any real lead, however weak): '
+          f'{lead_margin([]) == -1} (expected True)')
+    ok &= lead_margin([]) == -1
+    print(f'  one candidate, score 3 -> margin 4 (score+1, uncontested beats every '
+          f'tie at score 3): {lead_margin([(3, "w", False)]) == 4} (expected True)')
+    ok &= lead_margin([(3, 'w', False)]) == 4
+    print(f'  two tied at score 3 -> margin 0: '
+          f'{lead_margin([(3, "a", False), (3, "b", False)]) == 0} (expected True)')
+    ok &= lead_margin([(3, 'a', False), (3, 'b', False)]) == 0
+    print(f'  3 vs 1 -> margin 2: '
+          f'{lead_margin([(3, "a", False), (1, "b", False)]) == 2} (expected True)')
+    ok &= lead_margin([(3, 'a', False), (1, 'b', False)]) == 2
+    print(f'  uncontested (margin 4) outranks a same-top-score tie (margin 0): '
+          f'{lead_margin([(3, "w", False)]) > lead_margin([(3, "a", False), (3, "b", False)])} '
+          '(expected True)')
+    ok &= lead_margin([(3, 'w', False)]) > lead_margin([(3, 'a', False), (3, 'b', False)])
+
+    print('--- sweep_once(): MARGIN reorders the worklist ahead of raw crossings -- '
+          'the direct test of RESEARCH.md\'s own 2026-12-01 next step ("a slot whose '
+          'top lead beats its runner-up by a wide margin is plausibly a better '
+          're-crack target than one with more crossings but five tied-priority '
+          'leads"). Slot 1-down has MORE crossings (4) but a TIED pool (margin 0); '
+          'slot 2-down has FEWER crossings (3) but one DECISIVE lead (margin 2). The '
+          'OLD -crossings-only order puts 1-down first; margin must reverse that ---')
+    saved_lex2 = _LEX
+    _LEX = {'אאאאב': 2, 'אאאאג': 2, 'דדד': 1}
+    p2 = {
+        'slots': {'1-down': [(r, 0) for r in range(5)],
+                  '2-down': [(r, 1) for r in range(3)],
+                  **{f'{900+i}-x': [(i, 0)] for i in range(4)},   # pins 4/5 of 1-down
+                  **{f'{910+i}-x': [(i, 1)] for i in range(3)}},  # pins 3/3 of 2-down
+        'clues': {'down': [{'num': 1, 'clue': 'a', 'enum': [5]},
+                            {'num': 2, 'clue': 'b', 'enum': [3]}], 'across': []},
+    }
+    ents2 = [{'clue_number': 1, 'direction': 'down', 'tier': 'blank', 'clue': 'a'},
+             {'clue_number': 2, 'direction': 'down', 'tier': 'blank', 'clue': 'b'}]
+    ents2 += [{'clue_number': 900 + i, 'direction': 'x', 'tier': 'committed', 'answer': ch}
+              for i, ch in enumerate('אאאא')]  # leaves 1-down's 5th cell '.'
+    ents2 += [{'clue_number': 910 + i, 'direction': 'x', 'tier': 'committed', 'answer': ch}
+              for i, ch in enumerate('דדד')]
+    rows2 = sweep_once(p2, ents2)
+    order = [r['slot'] for r in rows2]
+    r1 = next(r for r in rows2 if r['slot'] == '1-down')
+    r2 = next(r for r in rows2 if r['slot'] == '2-down')
+    print(f'  1-down crossings=4, margin=0: {(r1["crossings"], r1["margin"]) == (4, 0)} '
+          f'(expected True), got {(r1["crossings"], r1["margin"])}')
+    ok &= (r1['crossings'], r1['margin']) == (4, 0)
+    print(f'  2-down crossings=3, margin=2: {(r2["crossings"], r2["margin"]) == (3, 2)} '
+          f'(expected True), got {(r2["crossings"], r2["margin"])}')
+    ok &= (r2['crossings'], r2['margin']) == (3, 2)
+    print(f'  plain -crossings would rank 1-down first (4 > 3); margin-first ranks '
+          f'2-down first instead: {order.index("2-down") < order.index("1-down")} '
+          f'(expected True), got order={order}')
+    ok &= order.index('2-down') < order.index('1-down')
+    _LEX = saved_lex2
 
     print('ALL OK' if ok else 'FAILED')
     return ok

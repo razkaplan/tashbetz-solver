@@ -3705,3 +3705,38 @@ external technique needed for that part.** Cruciform's margin-based slot ORDERIN
 one new, concrete, not-yet-attempted idea this pass surfaced; it is a worklist-ordering
 change, not a candidate-ranking one, so it is queued separately rather than folded into
 today's lever.
+
+## 2026-12-02
+
+Today's lever (margin-based worklist ordering in `solver/sweep.py`, see DAILY.md) is a
+direct implementation of yesterday's own disclosed find (Cruciform's score-gap slot
+selection), so today's search targeted the one open question that left: is margin-based
+selection still the best-supported idea, or has anything since superseded it? Two
+searches (WebSearch, standard mode): **"crossword solver variable ordering heuristic
+constraint satisfaction 2026"** and **"cryptic crossword solver AI wordplay candidate
+generation December 2026"**.
+
+- No 2026-dated material either search. The crossword/CSP search resurfaced the same
+  Dr.Fill lineage (arXiv:1401.4597) this project already cites, plus the CLASSICAL CSP
+  framing neither this project's RESEARCH.md nor the 2026-12-01 entry had explicitly
+  named: **minimum remaining values (MRV)** — pick the variable with the fewest legal
+  values left — is the textbook baseline variable-ordering heuristic (Berkeley CS188),
+  and **dom/wdeg**, a dynamic variant that upweights constraints which caused a recent
+  domain wipeout, is the standard way real CSP solvers extend it. This situates today's
+  lever honestly: `lead_margin()`'s SCORE GAP is a SOFT, scored cousin of MRV (a slot
+  with one decisive candidate behaves like a near-singleton domain) rather than a novel
+  technique — recorded so a future pass doesn't re-discover MRV as if it were new, and
+  because dom/wdeg (reweighting by what recently failed) is a genuinely different idea
+  from anything this project has tried: a candidate NEXT lever, not attempted today
+  (this project's worklist has no notion of a slot that "recently failed" to re-crack —
+  `sweep.py` has no memory across runs).
+- The cryptic-crossword-specific search resurfaced only papers this project's RESEARCH.md
+  already has dated entries for (Andrews & Witteveen 2025/2024, arXiv:2506.04824 and
+  2407.08824; Saha et al. NAACL 2025, arXiv:2412.09012; Kejriwal/Shen T5-Large baseline,
+  arXiv:2406.09043) — no new citation.
+
+**Transfer: confirms today's lever (see DAILY.md) rather than redirecting it** — margin-
+based ordering is a legitimate, now-explicitly-CSP-grounded idea, not a dead end to
+avoid. The one new, concrete, not-yet-attempted idea this pass surfaced is dom/wdeg-style
+REWEIGHTING by recent re-crack failure, which needs `sweep.py` to track outcomes across
+calls (state it does not currently keep) — queued as a future lever, not built today.
