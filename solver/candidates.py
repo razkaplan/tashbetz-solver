@@ -1696,6 +1696,42 @@ def double_definition_candidates(clue_text, target_len, topk=15, docs_df=None):
             for a, (_score, fodder) in ranked]
 
 
+def retrieval_end_candidates(clue_text, target_len, docs_df=None):
+    """DEFINITION-SPAN-HYPOTHESIS retrieval (today's lever, 2026-12-03) — the queue's own
+    "candidate generation ... by definition-span hypothesis" item. `retrieval_candidates`
+    above queries the BM25 index with the WHOLE clue text, which buries the definition
+    phrase (typically 2-4 words at one end) inside the wordplay instruction words that
+    surround it, diluting the query. `solver/retrieve_defs.py`'s `end_candidates()` has
+    existed since the file's original 2026-08-08 build but was never wired into this
+    module's `generate()` pool — it was only ever reachable through retrieve_defs.py's own
+    standalone `eval` CLI subcommand, so it has never contributed to a single recall@N
+    number this project has reported. It queries the first/last 2/3/4-word spans of the
+    clue SEPARATELY against the same held-out-safe index `retrieval_candidates` uses
+    (see retrieve_defs.build_index()/held_out() — unchanged here, so the same safety
+    argument applies without modification), under BOTH the start-is-definition and
+    end-is-definition hypotheses at once. This is deliberately NOT a reattempt of the
+    2026-08-19 defspan.py classifier (queue item 2, killed — 1/5 on edge cases): that
+    tool tried to CLASSIFY which end is the definition from indicator-word density before
+    generating anything. This generates candidates under both hypotheses unconditionally
+    and lets recall@N / the proof gate decide, the same "enumerate, don't classify"
+    discipline this whole module is built on."""
+    sys.path.insert(0, HERE)
+    import retrieve_defs
+    cwd = os.getcwd()
+    try:
+        os.chdir(ROOT)
+        if docs_df is not None:
+            hits = retrieve_defs.end_candidates(clue_text, target_len, docs_df=docs_df)
+        else:
+            global _RETRIEVE_DOCS_DF
+            if _RETRIEVE_DOCS_DF is None:
+                _RETRIEVE_DOCS_DF = retrieve_defs.build_index()
+            hits = retrieve_defs.end_candidates(clue_text, target_len, docs_df=_RETRIEVE_DOCS_DF)
+    finally:
+        os.chdir(cwd)
+    return [{'answer': a, 'mechanism': 'retrieval_end', 'fodder': None} for a, _score in hits]
+
+
 def pattern_candidates(pattern):
     """pattern like '?ו?ר??' — '?' or '_' = unknown crossing letter. The lexicon folds
     final letters (ם/ן/ץ/ף/ך -> מ/נ/צ/פ/כ) everywhere, so fixed cells must be folded

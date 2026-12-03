@@ -195,9 +195,22 @@ def score_answer(answer, clue, docs_df=None, ans_idx=None):
         best = max(best, s)
     return best
 
+CREDIT_RE = re.compile(r'\((עפ["\']?י|מ|ח)[^)]*\)')
+
 def end_candidates(clue, length, docs_df=None, skip_puzzle=None):
-    """query each end of the clue separately (definition side is at one end)"""
-    words = re.findall(r'[א-ת"\']+', clue)
+    """query each end of the clue separately (definition side is at one end).
+
+    FIX (2026-12-03): strip the (עפ"י <contributor>) credit tag before splitting into
+    words. Measured bug: for a clue ending "... רקדן (עפ"י צבי ויצמן)", the un-stripped
+    last-4-words window was ['רקדן', 'עפ"י', 'צבי', 'ויצמן'] — 3 of 4 tokens are the
+    CONTRIBUTOR'S NAME, not clue content (SOLVE_PROTOCOL.md: a (עפ"י X) credit at a
+    clue's end is the reader who submitted it, never part of the wordplay or definition).
+    Since most of this setter's credited clues put the credit at the very end, the
+    end-span windows were disproportionately queried with the credit name instead of the
+    actual definition/wordplay words they're meant to isolate — exactly backwards for a
+    DEFINITION-span hypothesis mechanism. Reuses defspan.py's CREDIT_RE pattern/logic
+    rather than importing it, to keep this file's existing zero-extra-import-surface."""
+    words = re.findall(r'[א-ת"\']+', CREDIT_RE.sub(' ', clue))
     queries = {' '.join(words[:n]) for n in (2, 3, 4)} | \
               {' '.join(words[-n:]) for n in (2, 3, 4)}
     best = {}
@@ -315,6 +328,23 @@ def selftest():
     s2 = score_answer(norm('כלנית'), 'מי היה הנשיא הראשון של המדינה', docs_df=docs_df)
     print(f'  matching-def score {s:.2f} > unrelated-def score {s2:.2f}: {s > s2} (expected True)')
     ok &= s > s2
+
+    print('--- end_candidates strips the (עפ"י <contributor>) credit before windowing '
+          '(2026-12-03 fix) ---')
+    docs_df = ([
+        (toks('רקדן מקצועי'), [norm('ברישניקוב')], None),
+    ], None)
+    docs, _ = docs_df
+    df = __import__('collections').defaultdict(int)
+    for t, _, _ in docs:
+        for w in set(t): df[w] += 1
+    docs_df = (docs, df)
+    clue = 'באות לפני דקירת רקדן (עפ"י צבי ויצמן)'
+    hits = end_candidates(clue, len(norm('ברישניקוב')), docs_df=docs_df)
+    found = any(a == norm('ברישניקוב') for a, _ in hits)
+    print(f'  found ברישניקוב via the real "רקדן" end-word, not the credit name: '
+          f'{found} (expected True)')
+    ok &= found
 
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok
