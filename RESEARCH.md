@@ -910,3 +910,53 @@ priority 2. Wiring in an already-built, already-audited tool as one more candida
 is not itself a research question — it is closing a gap between what the project's own
 research queue prioritized in 2026-08-08 and what got implemented, which is worth doing
 regardless of whether today's literature sweep turned up anything new.
+
+## 2026-12-03
+
+Bootstrap ran cleanly this time: 14across returned 52/52 puzzles (1,457 clues) on the
+first attempt — no hard wall, no retry needed. Gold answers for 2026-05-29 therefore came
+directly from `data/answers/by_date/2026-05-29.json` (real crowd data), not the image-
+fallback technique. Clue TEXT still had to be transcribed from `data/images/2026-05-28.jpg`
+(images are the one thing bootstrap cannot script); see DAILY.md's log entry for the full
+transcription/validation trail — 28/28 clues validated against both the grid-derived slot
+length and the real answer length, 0 mismatches, and the mechanical-only baseline recall
+(3.6%, 1/28) exactly reproduced the number every prior run has measured on this exact
+puzzle, a strong cross-check that today's independent transcription is correct.
+
+Searched (standard web search, three queries): "cryptic crossword clue solving LLM
+candidate generation 2026"; "cryptic crossword definition detection location clue span
+neural model"; "Andrews Witteveen cryptic crossword prover candidate generation 2025
+arxiv". Surfaced the same paper family this log has tracked since 2026-08-06/08-08 — no
+new 2026 work turned up (2506.04824 "A Reasoning-Based Approach to Cryptic Crossword Clue
+Solving", its 2407.08824 predecessor, 2104.08620 "Decrypting Cryptic Crosswords", 2103.01242
+Cryptonite, 2406.09043 "Language Models are Crossword Solvers"). One re-confirmed detail:
+2506.04824's pipeline is answer-FIRST (a fine-tuned Gemma2-9B proposes a candidate word
+directly from clue+pattern, then a separate stage searches for wordplay to justify it) —
+the inverse of this project's `candidates.py`, which is mechanism-first (enumerate what
+anagram/hidden/reversal/substitution/homograph/retrieval CAN produce, then let `prove.py`
+check it). **Transfer: none new** — a fine-tuned candidate-generator model is out of reach
+here (no fine-tuning infra, and PLAN_V2.md already deprioritizes Track-B fine-tuning until
+the corpus grows substantially); the mechanism-first design stays the right fit for this
+project's constraints, as already concluded on 2026-08-06/08-08.
+
+Decrypting Cryptic Crosswords (2104.08620) and Cryptonite confirm the definition-span
+premise this project already tested and killed on 2026-08-19 (`defspan.py`, indicator-word
+density, 1/5 on edge cases): the definition is supposed to sit entirely at one end of the
+clue surface. Neither paper describes a standalone classifier for WHICH end — both treat
+span identification as implicit in their larger pipeline (semantic match to the answer for
+Rozner et al.'s T5 baseline), so there's still no generator-shaped external resource for
+this specific sub-problem, matching the standing 2026-08-22/23/24 conclusion.
+
+**Conclusion, and the lever this run actually built.** No new external resource again
+this cycle, so today's lever is — like 2026-08-25's — closing a gap between what this
+project already built and what actually got wired in. `solver/retrieve_defs.py` has
+carried an `end_candidates()` function since its original 2026-08-08 build ("query each
+end of the clue separately (definition side is at one end)") — exactly the "candidate
+generation... by definition-span hypothesis" item this run's own priority list names. It
+is used only by `retrieve_defs.py`'s own standalone `eval` CLI subcommand (gold@1/gold@25
+against the dev split) and was never once wired into `candidates.py generate()`, the pool
+that actually feeds `solve_pass.py` and every recall@N number this log has reported since
+2026-08-25 — a genuine, previously-unmeasured, already-built lever, not a reimplementation
+of the killed indicator-density classifier (it generates under BOTH end-hypotheses rather
+than trying to classify which one is right, so it does not share defspan.py's failure
+mode). See DAILY.md for the measured effect.

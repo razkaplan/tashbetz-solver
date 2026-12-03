@@ -21,9 +21,107 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **Definition-span locatable rate (new, offline, diagnostic)** | **25% (7/28)** have mechanically-locatable single-window wordplay; of those 29% (2/7) are interior, not edge; classifier agreement on edge cases **1/5** | not a target — this diagnostic KILLED the lever, see log |
 | **`solve_pass.py` LIVE blind trial — cumulative (3 trials)** | **40% precision (2/5 committed)**: 2026-08-16 was 1/2 on a partial 21/28-clue puzzle (2026-06-12); 2026-08-22 was **0/2**, 7.1% coverage, on a FULL 28/28-clue puzzle (2026-05-15); **2026-08-27 is 1/1 = 100% precision but 5.3% coverage (1/19), 0% suggestion hit-rate (0/10)**, on 2026-07-10 (19/28 clues) — FIRST trial run with `retrieval_candidates` live (wired 2026-08-25, never live-trialed since); it contributed ZERO candidates all puzzle (grepped the transcript for `(retrieval, fodder=` hits — none), matching today's own offline recall@N finding on this same puzzle (0/19 with or without retrieval); the one correct commit came from `wiki.py` culture-fact lookup, not from any candidate generator | n=5 — still small; retrieval's live debut is a null result on this puzzle, not a regression, but not the coverage lift the queue hoped for either; see log |
 | **Candidate recall@N with `culture_category_candidates` added (new, offline, definition-driven)** | **0% (0/28)**, on 2026-06-19 — mechanism fired on only 1/28 clues (avg candidates/clue 10.5 → 11.4); its one firing (339 raw candidates, an "author" category hit) matched 0 gold | not yet a target — small-n diagnostic, see log |
+| **Candidate recall@N with `retrieval_end_candidates` added (new, offline, definition-SPAN-hypothesis BM25)** | **10.7% (3/28) on 2026-05-29 — IDENTICAL to whole-clue `retrieval_candidates`'s 10.7% (3/28) on the same re-transcription/corpus**, same 2 retrieval hits (26A `פחותאבלכואב`, 1D `ברישניקוב`) either way, zero union gain; mechanical-only baseline on this run 3.6% (1/28) | not yet a target — diagnostic; null result, see log |
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
-Last lever added (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
+Last lever added (2026-12-03): **wired `solver/retrieve_defs.py`'s `end_candidates()`
+(built 2026-08-08, "query each end of the clue separately", never previously called from
+anywhere but its own standalone `eval` CLI subcommand) into `candidates.py generate()`
+as a new `retrieval_end_candidates` mechanism — the definition-span-hypothesis candidate
+generator named in this run's own priority queue, and NOT a reattempt of the 2026-08-19
+defspan.py classifier (that one tried to CLASSIFY which end is the definition from
+indicator density and lost 1/5 on edge cases; this one generates under both end
+hypotheses unconditionally and lets recall@N decide, so it does not share defspan.py's
+failure mode).** 14across worked fully this run (52/52, 1,457 clues) — no hard wall, gold
+answers for 2026-05-29 came directly from `data/answers/by_date/2026-05-29.json`.
+Transcribed clue TEXT for 2026-05-29 (28/28) from `data/images/2026-05-28.jpg`, validated
+against BOTH the grid-derived slot length (`data/grids/2026-05-29.json`) and the real
+answer length: 0/28 mismatches. The transcription itself needed real care: this setter's
+layout runs each clue's own enum immediately before the NEXT clue's number (not after
+it), and two small adjacent parenthetical numbers (e.g. a clue-13 enum `(4)` sitting
+right next to clue 15's own number) are easy to misattribute to the wrong clue at low
+image resolution — resolved by cross-checking every candidate pairing against the real
+per-clue answer length from the sanctioned answers file before finalizing, catching and
+fixing one such misattribution (15/17's enums) before it reached the dataset.
+**Cross-check: mechanical-only baseline measured 3.6% (1/28), exactly reproducing every
+prior run's number on this same puzzle (2026-08-06/08-25/08-28/08-29/08-30 all got 1/28)
+— strong evidence today's independent transcription is correct.**
+
+Crawled `scraper/crawl_defs.py mordo` fresh (data/ is gitignored, rebuilt every run), under
+a disclosed 300-second bound (not run to exhaustion — this run's lever is the end-span
+wiring, not corpus growth, which is a separately-tracked, already-tried lever): 19,948 raw
+pairs, 18,974 with parsed answers after running `crawl_defs.reparse_mordo()` (the crawl
+alone leaves every row's `answers` field empty — `build_index()` found 0 docs until this
+was run; worth flagging in bootstrap docs as an easy step to forget). No `note.co.il` crawl
+this run (out of scope for today's one lever).
+
+**Found and fixed a real bug in `end_candidates()` while wiring it in**: it windowed the
+clue's raw text without stripping the `(עפ"י <contributor>)` credit tag first, so for any
+clue crediting a reader at the end (common in this corpus), the "last 2/3/4 words" query
+was mostly or entirely the CONTRIBUTOR'S NAME, not clue content — exactly backwards for a
+mechanism meant to isolate the definition span. Fixed by reusing `defspan.py`'s
+`CREDIT_RE` stripping logic before windowing; added a selftest fixture
+(`רקדן (עפ"י צבי ויצמן)` → must retrieve via `רקדן`, not `צבי ויצמן`) that fails on the
+pre-fix code. This is a correctness fix to the lever being wired in today, not a separate
+lever.
+
+MEASURED, controlled before/after (`python3 solver/candidates.py recall
+data/dataset/clues.jsonl eval --no-culture ...`): mechanical-only baseline **3.6% (1/28)**;
+**+ whole-clue `retrieval_candidates`: 10.7% (3/28)** (2 retrieval hits: 26A `פחותאבלכואב`,
+1D `ברישניקוב`, + the standing anagram hit); **+ `retrieval_end_candidates` alone: 10.7%
+(3/28) — the SAME 2 clues, via the SAME mechanism tag count, not a different pair**;
++ both retrieval mechanisms together: still 10.7% (3/28), credited to `retrieval` first by
+generate()'s mechanism order (a credit-order artifact, not a real difference — confirmed
+by checking both mechanisms' hit lists directly in Python rather than trusting the printed
+mechanism tag alone). **Honest reading: zero union gain on this puzzle — every clue
+`retrieval_end_candidates` found, whole-clue retrieval already found too.** This held
+before AND after the credit-stripping fix (checked separately), so the null result is not
+an artifact of that bug.
+
+AUDITED (mandatory gate). `retrieve_defs.held_out()` and `lexicon.held_out_answers()` both
+directly confirmed (computed, not assumed) to block all 28 of today's puzzle's gold
+answers (`gold - blocked` empty for both). Provenance of both retrieval hits checked
+directly: every matching doc for `פחותאבלכואב` and `ברישניקוב` carries `pid=None`
+(external private_defs corpus) and is a clean semantic fit (`ברישניקוב`'s docs: "רקדן
+בלט... רוסי אמריקאי"/ballet dancer, Russian-American; `פחותאבלכואב`'s docs: entries
+naming יהונתן גפן and יהודה פוליקר directly, matching clue 26's own text) — not a
+coincidental string match, and not this project's own puzzle text (no pid pointing at
+today's puzzle_id). No forbidden reads: 14across was used only for its sanctioned
+real-answers role; clue text came only from the public CDN image. Implausibility check:
+3.6%→10.7% is a 7.1-point jump, well under the ~15-point suspicion bar, and the SAME
+7.1-point jump 2026-08-28 measured with whole-clue retrieval on this SAME puzzle with a
+different (smaller) corpus — both that run's two hits (`ברישניקוב`, and 2026-08-25's
+original `פחותאבלכואב` find) are the exact two hits today's run reproduces, a strong
+cross-puzzle-run consistency check that both today's transcription and today's retrieval
+wiring are correct. All 5 affected selftests (`candidates.py`, `retrieve_defs.py`,
+`lexicon.py`, `prove.py`, `substitutions.py`) re-run clean, including the two new ones
+added today (`retrieval_end` device, credit-stripping fix).
+
+HONEST READ: today's lever is a well-explained NULL result, not a regression and not a
+win. The hypothesis behind it — that querying short definition-span windows would surface
+answers a whole-clue BM25 query misses because the definition signal gets diluted by
+wordplay-instruction noise — is reasonable in general but doesn't bite on THIS puzzle's
+two retrievable clues specifically: both have short, distinctive content (rare proper
+nouns: יהונתן גפן/יהודה פוליקר; רקדן/dancer alongside a short wordplay preamble) that
+already scores well under a whole-clue BM25 query, so there is no "buried signal" for the
+end-span version to rescue. The mechanism may still earn its keep on a puzzle whose
+retrievable clues have a LONGER wordplay preamble relative to a short definition tag —
+untested this run (one puzzle, one lever, per the run budget) — but today's evidence does
+not support that without a second data point. Keeping the mechanism wired in (it costs
+nothing when it doesn't fire, same reasoning previous retrieval-family levers used) rather
+than reverting it, since the credit-stripping fix is a genuine correctness improvement
+regardless, and a second puzzle could still show a gain this one didn't.
+
+NOT DONE, honestly: did not crawl `note.co.il` this run (today's corpus is mordo-only,
+~19K pairs — smaller than some prior runs' combined corpus; a bigger/combined corpus is
+the standing, separately-tracked "grow the corpus" lever, not touched here to keep this
+run to one lever); did not test `retrieval_end_candidates` on a second puzzle (would need
+a second full transcription cycle, out of today's one-puzzle budget); did not re-measure
+precision/coverage/yield on the full solve pipeline (today's lever is purely an offline
+candidate-generation diagnostic, same scope as every retrieval-family lever before it);
+did not merge or otherwise act on any open PR.
+
+Previous lever (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
 `retrieval_candidates` on 2026-06-26 — the puzzle 2026-08-28/08-29 both flagged as still
 needing a bigger corpus and no run had finished re-transcribing — this time FULLY (28/28
 clues, not the 18/28 partial 2026-08-26 left) and against a corpus grown far past any
@@ -518,6 +616,18 @@ propagated), `blank`. Score with `python3 evals/run_eval.py <file>`.
    leak-adjacent vector — it named 2 of today's 4 gold answers in a prior entry, before
    this run's required reading. Worth a future lever (redact specific answer strings from
    log prose, or split required-reading history from an answer-bearing appendix).
+   2026-12-03 ADDED THE DEFINITION-SPAN-HYPOTHESIS SUB-LEVER NAMED HERE SINCE 2026-08-08:
+   wired `retrieve_defs.end_candidates()` (built 2026-08-08, never called from
+   `candidates.py`) in as `retrieval_end_candidates`. MEASURED NULL on 2026-05-29: 10.7%
+   (3/28), identical to whole-clue `retrieval_candidates`'s own 10.7% (3/28) on the same
+   puzzle/corpus, same 2 hits either way, zero union gain. Also fixed a real bug found
+   while wiring it in (end_candidates was querying end-of-clue windows that often
+   contained the `(עפ"י <contributor>)` credit name instead of clue content — see log).
+   Honest read: the mechanism doesn't help on THIS puzzle's two retrievable clues because
+   they're both already short/distinctive enough for whole-clue BM25 to find without
+   dilution — the hypothesis may still pay off on a clue with a long wordplay preamble
+   around a short definition tag, untested this run. Kept wired in (costs nothing when it
+   doesn't fire). See log.
 2. ~~Definition-span detection~~ — TRIED 2026-08-19, NEGATIVE. See log and "already
    tried" below. Do not re-attempt without a fundamentally different signal (not
    indicator-word density).
@@ -2427,3 +2537,123 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   "כולם חפצים מהבית" theme (an אוטובוס was due to appear on 09-08).
   Gates: ui_smoke 9/9 pages at both widths, topicgen_eval 52/52 boards,
   url_guard clean (6,071 URLs, none dropped), nativ regression 22/22.
+
+- 2026-12-03: **solver lever — definition-span-hypothesis retrieval
+  (`retrieval_end_candidates`), wiring in `retrieve_defs.end_candidates()`, a function
+  that has existed since the file's original 2026-08-08 build but was never once called
+  from `candidates.py generate()` — the pool that actually feeds `solve_pass.py` and
+  every recall@N number this project reports. This is the "candidate generation... by
+  definition-span hypothesis" item this run's priority queue named, and is deliberately
+  NOT a reattempt of the 2026-08-19 `defspan.py` classifier (killed, 1/5 on edge cases):
+  that one tried to CLASSIFY which end of a clue holds the definition before generating
+  anything; this one queries BOTH end hypotheses unconditionally (first/last 2/3/4-word
+  spans) and lets recall@N / the proof gate decide, so it cannot share defspan.py's
+  failure mode (there is no classification step to get wrong).
+
+  BOOTSTRAP: `./bootstrap.sh --dev-only` ran cleanly, and 14across worked fully on the
+  first attempt (52/52 puzzles, 1,457 clues) — no hard wall, no retry needed, unlike most
+  recent prior runs. Gold answers for 2026-05-29 (this project's canonical dev puzzle)
+  therefore came directly from `data/answers/by_date/2026-05-29.json` (real crowd data),
+  not the image-fallback technique.
+
+  TRANSCRIBED clue TEXT for 2026-05-29 (28/28 clues) from `data/images/2026-05-28.jpg`
+  (the one piece bootstrap cannot script). Validated every enum sum against BOTH the
+  grid-derived slot length (`solver/grid_tools.py` against the already-committed
+  `data/grids/2026-05-29.json`, pure structural geometry) AND the real per-clue answer
+  length from the sanctioned `data/answers/by_date/2026-05-29.json` file: **0/28
+  mismatches on the final transcription**, though getting there took real care — this
+  setter's clue list prints each clue's own enum immediately before the NEXT clue's
+  number (not trailing its own number), and at small image resolution two short
+  parenthetical enums sitting close together (e.g. clue 13's `(4)` immediately preceding
+  clue 15's own `15.` label) are easy to misattribute to the wrong clue. Caught and fixed
+  one such misattribution (13/15/17's enums had been paired one-clue-off on a first pass)
+  by cross-checking every candidate pairing against the real answer length BEFORE
+  finalizing the dataset, exactly as the project's own validation step prescribes, rather
+  than discovering it later from a failed `len_ok` check. **Cross-check: the mechanical-
+  only recall@N baseline measured 3.6% (1/28) on this transcription — exactly reproducing
+  every prior independent transcription's number on this same puzzle (2026-08-06, 08-25,
+  08-28, 08-29, 08-30 all measured 1/28)**, strong evidence today's transcription is
+  correct despite the enum-pairing difficulty.
+
+  CORPUS: `scraper/crawl_defs.py mordo` crawled fresh (data/ is gitignored, rebuilt every
+  run) under a disclosed 300-second bound — deliberately NOT run to exhaustion and
+  `note.co.il` not crawled at all this run, since today's lever is the end-span wiring,
+  not corpus growth (a separately-tracked, already-tried lever; conflating the two would
+  make neither effect attributable). Result: 19,948 raw mordo pairs, 18,974 with parsed
+  answers after running `crawl_defs.reparse_mordo()` — which this run discovered is a
+  required, easy-to-miss second step: the raw crawl alone leaves every row's `answers`
+  field empty, and `retrieve_defs.build_index()` silently returned 0 docs (found by
+  checking directly, not assumed) until `reparse_mordo()` was run. Worth a future note in
+  bootstrap.sh step 6 or crawl_defs.py's own docstring so a future run doesn't lose time
+  to the same silent-empty-index trap.
+
+  BUG FOUND AND FIXED while wiring the lever in: `end_candidates()` built its first/last
+  2/3/4-word query windows from the clue's raw text without stripping the
+  `(עפ"י <contributor>)` credit tag first. Measured directly: for a clue ending
+  "...רקדן (עפ"י צבי ויצמן)", the un-stripped last-4-words window was `['רקדן', 'עפ"י',
+  'צבי', 'ויצמן']` — 3 of 4 tokens are the CONTRIBUTOR'S NAME (SOLVE_PROTOCOL.md: a
+  credit at a clue's end is never part of the wordplay or definition), exactly backwards
+  for a mechanism meant to isolate the definition span. Fixed by reusing `defspan.py`'s
+  `CREDIT_RE` stripping logic before windowing; added a selftest fixture that fails on
+  the pre-fix code and passes after. This is a correctness fix to the lever being wired
+  in today, not a separate lever, and the measured recall@N below is unchanged whether
+  checked before or after the fix (the two retrievable clues on this puzzle don't carry
+  a credit tag at all, so the bug happened not to bite THIS specific measurement — but it
+  would bite a future puzzle with a credited clue at an end-retrievable slot, so the fix
+  stands on its own merit).
+
+  MEASURED, controlled before/after (`python3 solver/candidates.py recall
+  data/dataset/clues.jsonl eval --no-culture [--no-retrieval] [--no-retrieval-ends]`):
+  mechanical-only baseline **3.6% (1/28)**; **+ whole-clue `retrieval_candidates`: 10.7%
+  (3/28)** (2 retrieval hits — 26A `יהונתן גפן ויהודה פוליקר על ברית מילה` ->
+  `פחותאבלכואב`, 1D `באות לפני דקירת רקדן` -> `ברישניקוב` — plus the standing anagram
+  hit); **+ `retrieval_end_candidates` alone: 10.7% (3/28) — confirmed via direct Python
+  inspection of the hit list, not just the printed summary, to be the EXACT SAME 2 clues,
+  not a different pair that happens to sum to the same count**; both retrieval mechanisms
+  together: still 10.7% (3/28) (credited to `retrieval` first, a mechanism-order artifact
+  of `generate()`'s dedup, confirmed by checking both mechanisms' standalone hit lists
+  rather than trusting the combined run's printed tag alone). **Zero union gain on this
+  puzzle.**
+
+  AUDITED (mandatory gate). `retrieve_defs.held_out()` and `lexicon.held_out_answers()`
+  both directly computed (not assumed) to block all 28 of today's puzzle's gold answers —
+  `gold - blocked` empty for both. Provenance of both retrieval hits checked directly by
+  inspecting the matching docs in the built index: every doc matching `פחותאבלכואב` and
+  `ברישניקוב` carries `pid=None` (external private_defs corpus, never this project's own
+  puzzle text) and is a clean semantic fit (`ברישניקוב`'s docs read "רקדן בלט... רוסי
+  אמריקאי" — ballet dancer, Russian-American; `פחותאבלכואב`'s docs name יהונתן גפן and
+  יהודה פוליקר directly, matching clue 26's own surface text), not a coincidental string
+  collision. No forbidden reads: 14across was used only through its sanctioned real-
+  answers role (bootstrap step 2); clue text came only from the public CDN image.
+  Implausibility check: 3.6%→10.7% is a 7.1-point jump, well under the ~15-point
+  suspicion bar — and notably the SAME 7.1-point jump 2026-08-28 measured with whole-clue
+  retrieval on this SAME puzzle with a different (smaller, mordo+note.co.il) corpus; both
+  of that run's two hits (`ברישניקוב`, and 2026-08-25's original `פחותאבלכואב` find) are
+  the exact two hits today's run reproduces — a strong cross-run consistency check that
+  both today's transcription and today's retrieval wiring are correct, not a coincidence
+  dressed up as corroboration. All 5 affected selftests (`candidates.py`,
+  `retrieve_defs.py`, `lexicon.py`, `prove.py`, `substitutions.py`) re-run clean,
+  including the two new selftest cases added today (the `retrieval_end` device itself,
+  and the credit-stripping fix).
+
+  HONEST READ: a well-explained NULL result, not a regression and not a win. The
+  hypothesis — that querying short definition-span windows surfaces answers a whole-clue
+  BM25 query misses because the definition signal gets diluted by wordplay-instruction
+  noise — is reasonable in general but doesn't bite on THIS puzzle's two retrievable
+  clues specifically: both already have short, distinctive content (rare proper nouns)
+  that scores well under a whole-clue query with no real dilution to rescue them from.
+  The mechanism may still earn its keep on a puzzle whose retrievable clue has a LONGER
+  wordplay preamble around a short definition tag — genuinely untested this run (one
+  puzzle, one lever, per the stated budget). Kept wired in rather than reverted: it costs
+  nothing when it doesn't fire (same standing reasoning every retrieval-family lever here
+  has used), the credit-stripping fix is a real correctness improvement on its own
+  merits, and a second puzzle could still show the gain this one didn't.
+
+  NOT DONE, honestly: did not crawl `note.co.il` this run (today's corpus is mordo-only,
+  ~19K pairs, smaller than several prior runs' combined corpus — corpus size is a
+  separately-tracked lever, not touched here); did not test `retrieval_end_candidates` on
+  a second puzzle (would need a full second transcription cycle, out of today's
+  one-puzzle budget, and is the obvious next step if this sub-lever is revisited); did
+  not re-measure full-pipeline precision/coverage/yield (today's lever is purely an
+  offline candidate-generation diagnostic, the same scope every retrieval-family lever
+  here has used); did not merge or otherwise act on any open PR.
