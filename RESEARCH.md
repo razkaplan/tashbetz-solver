@@ -3740,3 +3740,47 @@ based ordering is a legitimate, now-explicitly-CSP-grounded idea, not a dead end
 avoid. The one new, concrete, not-yet-attempted idea this pass surfaced is dom/wdeg-style
 REWEIGHTING by recent re-crack failure, which needs `sweep.py` to track outcomes across
 calls (state it does not currently keep) — queued as a future lever, not built today.
+
+## 2026-12-04
+
+Today's actual work turned into a measurement-integrity fix (see DAILY.md), so the
+research pass targeted the two open questions that raised: is there newer work on
+cryptic-solver evaluation contamination, and does anything supersede the dom/wdeg lead
+2026-12-02 flagged? Two searches (WebSearch, standard mode): **"cryptic crossword solver
+held-out leakage candidate generation 2026"** and **"constraint satisfaction variable
+ordering heuristic crossword solver 2026"**.
+
+- No 2026-dated material in either search. The leakage search's closest hit is the
+  known Cryptonite-benchmark contamination concern (Efrat et al.'s dataset, flagged by
+  later work building on it) — a dataset-overlap-with-training-data concern, not the
+  SPECIFIC failure mode this run found (a solver's own TOOLING re-deriving a leaked
+  answer at solve time, which is this project's own 2026-07-21/2026-08-23 "the tool
+  handed it the answer" lesson, not a literature-documented pattern as far as this
+  search found). Two other hits are already-cited work this project's RESEARCH.md has
+  dated entries for (Saha et al., Andrews & Witteveen). One new-to-this-project
+  citation: Deits (2022)'s rule-based clue solver, cited only as a comparison baseline
+  (8.6% on Cryptonite, vs T5-Large fine-tuned's 7.6%) — not independently chased further,
+  since both numbers describe a from-scratch English system on a different benchmark and
+  neither bears on a held-out-protection question.
+- The CSP search reproduced 2026-12-02's own findings exactly (Dr.Fill arXiv:1401.4597,
+  MRV, dom/wdeg) plus one item neither prior pass had surfaced by name: a 2025 preprint
+  (consystlab.unl.edu, Schoenbeck) describing dom/wdeg as "known to be most effective in
+  practice" but "reported to degenerate on some CSP instances" — a caveat worth noting
+  given 2026-12-02 already queued dom/wdeg as this project's own next worklist-ordering
+  lever; a degeneration failure mode is exactly the kind of thing to check for once that
+  lever is actually built, not before.
+
+**Transfer: neither search changes today's finding or its priority.** The held-out leak
+this run found and fixed (`solver/sweep.py`'s `oracle_worklist_eval()`, see DAILY.md) is
+homegrown — a gap in how `lexicon.held_out_answers()` recognizes a puzzle date as
+dev/eval, not a documented pattern from the literature — so the fix is necessarily
+project-specific tooling discipline, not an imported technique. The practical
+consequence for the lever queue: once this run's own `oracle_worklist_eval()` is used
+WITH its held-out protection, correct-lead rate collapsed from the previously-reported
+4-5/28 to 0/28 on two independent puzzles (same log entry) — which reopens, rather than
+closes, the question dom/wdeg was meant to refine. Reweighting which ALREADY-DECISIVE
+slot to look at first is moot if zero slots are decisively correct in the first place;
+the honest next lever is candidate generation / lexicon coverage for the FINAL unsolved
+slot under full-crossing information, not further worklist-ordering refinement, until a
+puzzle is found where oracle-crossing top-hit is non-zero under proper held-out
+protection.

@@ -246,6 +246,131 @@ def sweep_once(p, ents):
     # differ on margin, never regress the no-lead case.
     return sorted(out, key=lambda x: (-x['margin'], -x['crossings']))
 
+def oracle_worklist_eval(grid, gold_by_key, enum_by_key=None):
+    """[2026-12-04] A COMMITTED, selftested replacement for the ad-hoc, never-committed
+    "oracle-crossing-simulation" harness PRs #135-#139 each independently reimplemented
+    (and never checked in -- "kept ad-hoc, same precedent as prior runs", PR #138's own
+    words) to validate lead_margin()'s worklist-ordering lever. Re-deriving that script
+    from its own PR prose this run reproduced a MATERIALLY DIFFERENT fire rate (28/28,
+    not PR #138's reported 22/28) on an independent re-transcription of the SAME puzzle
+    (2026-05-29) using the SAME committed sweep.py code -- see DAILY.md's 2026-12-04 log
+    entry for the full investigation. Root cause, confirmed structurally (grid geometry
+    alone, no gold data needed): under a LITERAL all-other-slots-known oracle, every slot
+    in this setter's grid template has >=50% of its own cells double-checked (the
+    alternating across/down check pattern guarantees it), so sweep_once()'s own
+    `crossings >= max(2, len(slot)//2)` gate fires on EVERY slot, always -- this is a
+    structural fact about the grid, not a data-dependent result, and is exactly what you
+    would expect from a TRUE full oracle (maximum possible information). The prior 22/28
+    number most likely came from a methodology that differed from its own prose
+    description in some way this run could not recover (the script was never committed),
+    not from a bug here. Shipping this one, committed and selftested, closes that gap for
+    every future run.
+
+    `grid`: list of row strings (grid_tools' representation). `gold_by_key`:
+    {(clue_number, direction): normalized_answer}, covering EVERY slot in the grid (a
+    KeyError on a missing one is deliberate -- a partial oracle is not this function's
+    job). `enum_by_key`: optional {(clue_number, direction): [int, ...]}; a missing or
+    None entry degrades that slot to single-part (matches enum_lookup()'s own contract).
+
+    For each slot, runs ONE sweep_once() call with every OTHER slot committed to its real
+    gold answer and this one alone unsolved (so sweep_once() itself returns exactly one
+    row) -- then collects all those single-row results into one pseudo-worklist and sorts
+    it two ways, OLD (-crossings only) and NEW (-margin, -crossings), to see where each
+    slot WOULD rank if every slot were presented together. A slot's `top_hit` is whether
+    rank_leads()'s own #1-ranked, #1-displayed candidate equals gold -- the live tool's
+    actual on-screen answer, not an internal unranked candidate-set membership test (that
+    question is already candidates.py's oracle_pattern_recall(), a different diagnostic).
+
+    Returns {'rows': [...], 'fired': int, 'top_hit': int, 'any_hit': int,
+    'avg_rank_old': float|None, 'avg_rank_new': float|None, 'n': int} -- the two
+    avg_rank_* fields average OLD/NEW rank (0-indexed, lower = looked at sooner) over
+    just the top_hit slots, matching PR #138's own reported metric, or None if no slot
+    has a correct top lead.
+
+    HELD-OUT SAFETY, found and closed while building this (see DAILY.md's 2026-12-04
+    log entry): `lex()` is lexicon.load(), and lexicon.held_out_answers() only blocks a
+    puzzle date once `data/dataset/clues.jsonl` already has a row for it with
+    split in ('dev', 'eval') -- a date with ZERO transcribed rows (e.g. this function's
+    own first real run, on a puzzle whose clue TEXT was deliberately never transcribed
+    because this diagnostic needs only enums and gold answers, not clue text) is
+    therefore NOT blocked at all, and every one of its gold answers sits in `lex()` at
+    plain corpus priority from `data/answers/answers_parsed.json` (which covers all 52
+    puzzles unconditionally). Measured directly before this fix: 0/28 of a fresh dev
+    puzzle's gold answers were in lexicon.held_out_answers()'s block set, and all 28 were
+    present in lex() at priority >=2 -- a real, currently-exploitable leak for exactly
+    this function's own use case, not a hypothetical one. This function now defends
+    itself locally rather than trusting the caller's clues.jsonl state: it strips every
+    value THIS puzzle's own `gold_by_key` contains out of the `lex()` view used for the
+    whole run, regardless of whether anything upstream has registered this date as
+    held-out."""
+    import grid_tools
+    sl = grid_tools.slots(grid)
+    missing = set(gold_by_key) - set(sl)
+    if missing:
+        raise KeyError(f'gold_by_key has slots absent from the grid: {sorted(missing)}')
+    missing2 = set(sl) - set(gold_by_key)
+    if missing2:
+        raise KeyError(f'grid has slots absent from gold_by_key: {sorted(missing2)}')
+    for k in sl:
+        if len(sl[k]) != len(gold_by_key[k]):
+            raise ValueError(f'{k}: slot length {len(sl[k])} != gold answer length '
+                              f'{len(gold_by_key[k])} ({gold_by_key[k]!r})')
+
+    enum_by_key = enum_by_key or {}
+    all_keys = sorted(gold_by_key)
+    p = {
+        'slots': {f'{n}-{d}': sl[(n, d)] for (n, d) in all_keys},
+        'clues': {
+            'across': [{'num': n, 'clue': '', 'enum': enum_by_key.get((n, d))}
+                       for (n, d) in all_keys if d == 'across'],
+            'down': [{'num': n, 'clue': '', 'enum': enum_by_key.get((n, d))}
+                     for (n, d) in all_keys if d == 'down'],
+        },
+    }
+    global _LEX
+    held = set(gold_by_key.values())
+    full_lex = lex()  # populates/returns the module cache
+    saved_lex = _LEX
+    _LEX = {w: pr for w, pr in full_lex.items() if w not in held}
+    blocked_count = len(full_lex) - len(_LEX)
+    try:
+        rows = []
+        for target in all_keys:
+            ents = []
+            for (n, d) in all_keys:
+                if (n, d) == target:
+                    ents.append({'clue_number': n, 'direction': d, 'tier': 'blank', 'answer': '', 'clue': ''})
+                else:
+                    ents.append({'clue_number': n, 'direction': d, 'tier': 'committed',
+                                 'answer': gold_by_key[(n, d)], 'clue': ''})
+            wl = sweep_once(p, ents)
+            assert len(wl) == 1, (target, len(wl))
+            row = dict(wl[0])
+            lead_words = []
+            if row['lead']:
+                body = row['lead'].split(':', 1)[1].split(' (+')[0]
+                lead_words = [w.strip() for w in body.split(',')]
+            row['target'] = target
+            row['top_hit'] = bool(lead_words) and lead_words[0] == gold_by_key[target]
+            row['any_hit'] = gold_by_key[target] in lead_words
+            rows.append(row)
+    finally:
+        _LEX = saved_lex
+
+    fired = sum(1 for r in rows if r['lead'])
+    top_hits = [r for r in rows if r['top_hit']]
+    any_hits = [r for r in rows if r['any_hit']]
+    old_order = sorted(rows, key=lambda r: -r['crossings'])
+    new_order = sorted(rows, key=lambda r: (-r['margin'], -r['crossings']))
+    old_rank = {r['target']: i for i, r in enumerate(old_order)}
+    new_rank = {r['target']: i for i, r in enumerate(new_order)}
+    avg_old = (sum(old_rank[r['target']] for r in top_hits) / len(top_hits)) if top_hits else None
+    avg_new = (sum(new_rank[r['target']] for r in top_hits) / len(top_hits)) if top_hits else None
+    return {'rows': rows, 'n': len(rows), 'fired': fired, 'top_hit': len(top_hits),
+            'any_hit': len(any_hits), 'avg_rank_old': avg_old, 'avg_rank_new': avg_new,
+            'held_out_blocked': blocked_count}
+
+
 def selftest():
     """Synthetic fixtures only -- same discipline lexicon.py/candidates.py enforce
     against embedding a dev/eval answer in tooling. Reuses candidates.py's own
@@ -421,12 +546,121 @@ def selftest():
     ok &= order.index('2-down') < order.index('1-down')
     _LEX = saved_lex2
 
+    print("--- oracle_worklist_eval(): structural validation -- mismatched slot sets "
+          "and wrong-length answers are rejected rather than silently mismeasured ---")
+    tiny_grid = ['...', '.#.', '...']  # 4 slots, each length 3 (see function docstring)
+    gold_ok = {(1, 'across'): 'אבג', (1, 'down'): 'אדה',
+               (2, 'down'): 'גוח', (3, 'across'): 'הזח'}
+    try:
+        oracle_worklist_eval(tiny_grid, {k: v for k, v in gold_ok.items() if k != (3, 'across')})
+        print('  missing-slot gold_by_key did not raise: FAIL'); ok = False
+    except KeyError:
+        print('  missing-slot gold_by_key -> KeyError: True (expected True)')
+    try:
+        bad = dict(gold_ok); bad[(1, 'across')] = 'אב'  # wrong length (2, not 3)
+        oracle_worklist_eval(tiny_grid, bad)
+        print('  wrong-length gold answer did not raise: FAIL'); ok = False
+    except ValueError:
+        print('  wrong-length gold answer -> ValueError: True (expected True)')
+
+    print("--- oracle_worklist_eval(): end-to-end on a tiny real grid (not the "
+          "synthetic 1-cell-filler trick above -- this function derives slots from an "
+          "actual grid_tools.slots() grid, so it needs one) -- two slots (1-across, "
+          "3-across) get a DECISIVE single lexicon fit, two (1-down, 2-down) get a "
+          "TIED 2-way pool at the same crossings count (2, the max possible here: each "
+          "slot has exactly one single-checked cell). Every _LEX entry here is a DECOY "
+          "(none equals any of the 4 gold answers) so held-out blocking (tested "
+          "separately below) cannot be the explanation for what follows. OLD order "
+          "(-crossings alone) cannot distinguish any of the four (all crossings==2) and "
+          "falls back to input order, which does NOT put the decisive pair ahead of the "
+          "tied pair; NEW order (-margin, -crossings) must ---")
+    saved_lex3 = _LEX
+    _LEX = {'אזג': 5, 'אבה': 1, 'אזה': 1, 'גבח': 1, 'גזח': 1, 'הבח': 5}
+    result = oracle_worklist_eval(tiny_grid, gold_ok)
+    print(f"  all 4 slots fire (each has exactly 1 single-checked cell, crossings=2 "
+          f">= threshold 2): {result['fired'] == 4} (expected True), got {result['fired']}")
+    ok &= result['fired'] == 4
+    margins = {r['target']: r['margin'] for r in result['rows']}
+    print(f"  decisive slots (1-across, 3-across) score margin 6 (score 5 + 1, "
+          f"uncontested): {margins[(1,'across')] == 6 and margins[(3,'across')] == 6} "
+          f"(expected True), got {margins[(1,'across')], margins[(3,'across')]}")
+    ok &= margins[(1, 'across')] == 6 and margins[(3, 'across')] == 6
+    print(f"  tied slots (1-down, 2-down) score margin 0 (two candidates tied at "
+          f"score 1): {margins[(1,'down')] == 0 and margins[(2,'down')] == 0} "
+          f"(expected True), got {margins[(1,'down')], margins[(2,'down')]}")
+    ok &= margins[(1, 'down')] == 0 and margins[(2, 'down')] == 0
+    old_rank = {r['target']: i for i, r in enumerate(sorted(result['rows'], key=lambda r: -r['crossings']))}
+    new_rank = {r['target']: i for i, r in enumerate(sorted(result['rows'], key=lambda r: (-r['margin'], -r['crossings'])))}
+    decisive = [(1, 'across'), (3, 'across')]
+    tied = [(1, 'down'), (2, 'down')]
+    old_sep = max(old_rank[k] for k in decisive) < min(old_rank[k] for k in tied)
+    new_sep = max(new_rank[k] for k in decisive) < min(new_rank[k] for k in tied)
+    print(f"  OLD order does NOT cleanly separate the decisive pair before the tied "
+          f"pair (crossings tie at 2 for all four): {not old_sep} (expected True), "
+          f"old_rank={old_rank}")
+    ok &= not old_sep
+    print(f"  NEW order DOES put both decisive slots ahead of both tied slots: "
+          f"{new_sep} (expected True), new_rank={new_rank}")
+    ok &= new_sep
+    _LEX = saved_lex3
+
+    print("--- oracle_worklist_eval(): HELD-OUT PROTECTION -- the real leak found while "
+          "building this (DAILY.md 2026-12-04): lex() legitimately contains EVERY "
+          "puzzle's answers at corpus priority unless lexicon.held_out_answers() has "
+          "been told that date is dev/eval via a data/dataset/clues.jsonl row, which "
+          "requires that puzzle's clue TEXT to have been transcribed first -- a puzzle "
+          "measured by enum/gold-answer alone (this function's own normal use) never "
+          "gets that row, so without a local fix every gold answer sits exposed as a "
+          "free, decisive lexicon hit. Here _LEX holds ONLY the four gold answers "
+          "themselves (the worst case: no decoys at all) -- if held-out protection were "
+          "not applied, all 4 slots would fire with a trivially correct top_hit; with it "
+          "applied, the lexicon view used for scoring has nothing left to match against "
+          "any of the four patterns, so none can fire ---")
+    _LEX = {'אבג': 5, 'אדה': 5, 'גוח': 5, 'הזח': 5}  # == gold_ok's own 4 answers, nothing else
+    saved_lex4 = _LEX
+    result2 = oracle_worklist_eval(tiny_grid, gold_ok)
+    print(f"  held_out_blocked == 4 (all 4 lex entries were this puzzle's own gold "
+          f"answers): {result2['held_out_blocked'] == 4} (expected True), got "
+          f"{result2['held_out_blocked']}")
+    ok &= result2['held_out_blocked'] == 4
+    print(f"  0 slots fire (the only lexicon word matching any pattern was that "
+          f"slot's own held-out gold answer): {result2['fired'] == 0} (expected True), "
+          f"got {result2['fired']}")
+    ok &= result2['fired'] == 0
+    print(f"  0 top hits, as a direct consequence: {result2['top_hit'] == 0} "
+          f"(expected True), got {result2['top_hit']}")
+    ok &= result2['top_hit'] == 0
+    print(f"  the module-global lex cache is restored after the call, unmodified for "
+          f"any other caller: {_LEX == saved_lex4} (expected True)")
+    ok &= _LEX == saved_lex4
+    _LEX = saved_lex4
+
     print('ALL OK' if ok else 'FAILED')
     return ok
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'selftest':
         sys.exit(0 if selftest() else 1)
+    if len(sys.argv) > 1 and sys.argv[1] == 'oracle':
+        # python3 solver/sweep.py oracle <grid.json> <answers_by_date.json> [enums.json]
+        # grid.json: {'grid': [...]} (grid_tools' shape). answers_by_date.json: the
+        # bootstrap/14across shape {'clues': [{'clue_number','direction','answer',...}]}.
+        # enums.json (optional): {'across': [{'num','enum'}], 'down': [...]}, the same
+        # shape grid_tools.py validate takes -- run that first; oracle_worklist_eval
+        # raises on a length mismatch anyway, but validate's error is clearer.
+        grid = json.load(open(sys.argv[2]))['grid']
+        gold = json.load(open(sys.argv[3]))
+        gold_by_key = {(c['clue_number'], c['direction']): norm(c['answer']) for c in gold['clues']}
+        enum_by_key = {}
+        if len(sys.argv) > 4:
+            enums = json.load(open(sys.argv[4]))
+            for d in ('across', 'down'):
+                for c in enums.get(d, []):
+                    enum_by_key[(c['num'], d)] = c['enum']
+        result = oracle_worklist_eval(grid, gold_by_key, enum_by_key)
+        summary = {k: v for k, v in result.items() if k != 'rows'}
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
+        sys.exit(0)
     p, ents = load(sys.argv[2], sys.argv[3])
     print(json.dumps({'recrack': sweep_once(p, ents)}, ensure_ascii=False, indent=1))
 
