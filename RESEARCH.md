@@ -3784,3 +3784,63 @@ the honest next lever is candidate generation / lexicon coverage for the FINAL u
 slot under full-crossing information, not further worklist-ordering refinement, until a
 puzzle is found where oracle-crossing top-hit is non-zero under proper held-out
 protection.
+
+## 2026-12-05 — closing 2026-12-04's own leak finding at its root, not just its one caller
+
+Today's assigned task (continuing `daily/2026-12-04-work`, PR #140) was to generalize
+yesterday's held-out leak finding: `sweep.py`'s `oracle_worklist_eval()` patched the
+symptom LOCALLY (strips the puzzle under test's own gold answers out of the `lex()` view
+for the call), but 2026-12-04's own prose already named the actual root cause as "a blind
+spot in every caller" of `lexicon.held_out_answers()` / `retrieve_defs.held_out()` /
+`substitutions.held_out()` — all three decide "is this date dev/eval?" only by scanning
+`data/dataset/clues.jsonl`, which has zero rows for any puzzle before it is transcribed.
+Measured directly before touching code (real bootstrapped data, zero transcription done
+this run — see DAILY.md): `lexicon.held_out_answers()` blocked **0 of 279** real gold
+answers across the 10 puzzles that should be held out, because `data/dataset/clues.jsonl`
+did not exist. Same 0/279 for `retrieve_defs.held_out()` and `substitutions.held_out()`.
+`substitutions.mine()` on the real, unconditional 2,575-explanation corpus mined **671**
+substitution pairs with dev/eval explanations fully exposed, vs **547** once correctly
+excluded — 124 pairs (18%) were mined partly or wholly from clues a real held-out eval
+must never have seen.
+
+Three searches (WebSearch, standard mode), continuing this project's running literature
+thread rather than starting a new one:
+
+- **"cryptic crossword solver AI candidate generation 2026"** — no 2026-dated material;
+  reproduces citations this file already has dated entries for (Andrews & Witteveen
+  2506.04824, Saha et al. 2406.09043, Efrat et al.'s Cryptonite, Sadallah et al.
+  2412.09012). Nothing new, confirmed by checking each title against this file's own
+  history rather than assumed from the search snippet.
+- **"definition span detection cryptic clue NLP arxiv"** — same outcome: Rozner, Potts &
+  Mahowald (2104.08620, "Decrypting Cryptic Crosswords") is this project's own
+  already-cited source for the definition/wordplay split task; no new paper treats
+  definition-span identification as a standalone task with a transferable method beyond
+  what `defspan.py`'s already-tried (and already-killed, see DAILY.md "already tried")
+  indicator-density approach covers.
+- **"Hebrew NLP morphology dataset leakage held-out train test split best practices
+  2026"** — the one search worth citing for ITS OWN SAKE rather than as a null result.
+  A 2026 Hebrew coreference paper, **Beyond Word Boundaries: A Hebrew Coreference
+  Benchmark and an Evaluation Protocol for Morphologically Complex Text** (arXiv
+  2604.17108), reports that the standard Hebrew UD split put sentences from the SAME
+  DOCUMENT into different partitions, which contaminated evaluation; their fix was to
+  move every document that spans partitions into train rather than split within it.
+  Structurally this is the SAME bug class as today's fix, one level up: both are a
+  held-out boundary drawn at the wrong granularity (a sentence/row, when the thing that
+  actually must not leak is the document/puzzle it belongs to). It does not hand this
+  project a new technique — `lexicon.py`'s by-date expansion already drew the boundary
+  at the puzzle level back in 2026-08-21 (queue item 7) — but it is independent outside
+  confirmation that "split at the row level, not the parent-document level" is a known,
+  recurring failure mode in Hebrew NLP data engineering specifically, not a hazard
+  unique to this project's own pipeline. Also surfaced: NEMO's Hebrew NER corpus and the
+  Amram et al. Hebrew sentiment corpus both separately report removing cross-split
+  duplicate rows (arXiv 2104.04052, 2510.21372) — the same family of fix, confirming the
+  pattern recurs across at least three independent Hebrew corpora, not one.
+
+**Transfer: no technique from today's searches was buildable here** — today's fix was
+root-cause engineering on this project's own three-times-duplicated held-out function,
+not an imported method. The Hebrew-coreference citation is useful as corroboration (this
+project's granularity bug is a documented, recurring class, not a one-off), and as a
+caution for any FUTURE held-out boundary this project draws: check it is anchored to the
+puzzle DATE (the actual unit that must not leak), never to a row in a derived file whose
+existence depends on a side process (transcription) that the boundary itself must not
+depend on.

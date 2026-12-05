@@ -22,6 +22,9 @@ HERE = os.path.dirname(__file__)
 def norm(s):
     return re.sub(r'[^א-ת]', '', s or '').translate(FIN)
 
+sys.path.insert(0, HERE)
+import heldout
+
 def held_out_answers(clues_path='data/dataset/clues.jsonl', by_date_dir='data/answers/by_date'):
     """Normalized answers belonging to dev/eval puzzles — these MUST NOT enter the lexicon,
     or a pattern lookup silently hands the solver the gold answer (measured: this inflated
@@ -37,9 +40,16 @@ def held_out_answers(clues_path='data/dataset/clues.jsonl', by_date_dir='data/an
     would have walked straight into (flagged but not fixed in the 2026-08-16 log entry).
     Once a puzzle date is known to be dev/eval (from any one transcribed row), every answer
     in that puzzle's full answer key (`data/answers/by_date/<date>.json`, independent of
-    transcription) is blocked, closing the gap without needing the grid at all."""
+    transcription) is blocked, closing the gap without needing the grid at all.
+
+    2026-12-05: the "known to be dev/eval" part above was ITSELF gated on clues.jsonl —
+    a puzzle with ZERO transcribed rows (the default state of a fresh bootstrap, or of
+    any puzzle whose transcription turn hasn't come up) was invisible to this function
+    entirely. `heldout.held_out_date_set()` now supplies the by-date-rank dev/eval set
+    directly from `by_date_dir`'s own file listing, independent of transcription; the
+    clues.jsonl scan is kept and UNIONed in as defense-in-depth, not as the only source."""
     out = set()
-    dates = set()
+    dates = set(heldout.held_out_date_set(by_date_dir))
     if os.path.exists(clues_path):
         for line in open(clues_path):
             r = json.loads(line)
@@ -223,6 +233,13 @@ def selftest():
                 {'clue_number': 1, 'direction': 'across', 'answer': 'שלום'},   # transcribed
                 {'clue_number': 2, 'direction': 'across', 'answer': 'ערב'},    # NOT transcribed — the gap this fix closes
             ]}, f, ensure_ascii=False)
+        # a date the project's own 10-newest-by-filename rule marks dev/eval, but with
+        # ZERO clues.jsonl rows of any split — the 2026-12-05 gap: untranscribed and
+        # therefore invisible to the old clues.jsonl-only scan.
+        with open(os.path.join(by_date_dir, '2099-12-01.json'), 'w', encoding='utf-8') as f:
+            json.dump({'clues': [
+                {'clue_number': 1, 'direction': 'across', 'answer': 'גפרור'},
+            ]}, f, ensure_ascii=False)
 
         block = held_out_answers(clues_p, by_date_dir)
         print('--- transcribed dev-puzzle answer is blocked (pre-existing behaviour) ---')
@@ -238,6 +255,11 @@ def selftest():
         print('--- train-split puzzle answer is NOT blocked ---')
         found = norm('תפוח') not in block
         print(f'  תפוח left unblocked: {found} (expected True)')
+        ok &= found
+
+        print('--- UNTRANSCRIBED dev/eval-by-rank puzzle is blocked with no clues.jsonl row at all (the 2026-12-05 fix) ---')
+        found = norm('גפרור') in block
+        print(f'  גפרור blocked purely by by_date filename rank, zero clues.jsonl rows: {found} (expected True)')
         ok &= found
 
         print('--- a held-out date with no by_date file at all does not crash ---')

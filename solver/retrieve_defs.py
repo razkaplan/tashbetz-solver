@@ -14,7 +14,10 @@ CLI:
 import json, math, os, re, sys, glob
 from collections import defaultdict
 
-os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+os.chdir(os.path.dirname(_HERE))
+sys.path.insert(0, _HERE)
+import heldout
 FIN = str.maketrans('ךםןףץ', 'כמנפצ')
 norm = lambda s: re.sub(r'[^א-ת]', '', s or '').translate(FIN)
 PREFIXES = ('וה','שה','כש','מה','לה','בה','ו','ב','ל','מ','ש','כ','ה')
@@ -60,9 +63,16 @@ def held_out(clues_path='data/dataset/clues.jsonl', by_date_dir='data/answers/by
     against a future caller that sources more broadly (as substitutions.py's
     explanations() already does, which is where the real, exploitable half of item 7b
     lived) and so this file keeps the same contract as lexicon.py/substitutions.py rather
-    than a narrower one that happens to be safe only by the current call graph's luck."""
+    than a narrower one that happens to be safe only by the current call graph's luck.
+
+    2026-12-05: the clues.jsonl scan this function's "known to be dev/eval" step relied
+    on is itself empty until a puzzle is transcribed — the same gap PR #140 found by hand
+    in a new, unrelated caller (`sweep.py`'s oracle harness, which only needs enums + gold
+    answers, never clue text). `heldout.held_out_date_set()` now supplies the by-date-rank
+    dev/eval set straight from `by_date_dir`, independent of transcription; the clues.jsonl
+    scan stays as a UNIONed defense-in-depth layer, not the only source."""
     ho = set()
-    dates = set()
+    dates = set(heldout.held_out_date_set(by_date_dir))
     if os.path.exists(clues_path):
         for line in open(clues_path):
             c = json.loads(line)
@@ -218,6 +228,11 @@ def selftest():
                 {'clue_number': 1, 'direction': 'across', 'answer': 'שלום'},
                 {'clue_number': 2, 'direction': 'across', 'answer': 'ערב'},  # untranscribed slot
             ]}, f, ensure_ascii=False)
+        # dev/eval-by-rank with ZERO clues.jsonl rows at all — the 2026-12-05 gap.
+        with open(os.path.join(by_date_dir, '2099-12-01.json'), 'w', encoding='utf-8') as f:
+            json.dump({'clues': [
+                {'clue_number': 1, 'direction': 'across', 'answer': 'גפרור'},
+            ]}, f, ensure_ascii=False)
 
         ho = held_out(clues_p, by_date_dir)
         print('--- transcribed dev-puzzle answer is blocked ---')
@@ -233,6 +248,11 @@ def selftest():
         print('--- train-split puzzle answer is NOT blocked ---')
         found = norm('תפוח') not in ho
         print(f'  תפוח left unblocked: {found} (expected True)')
+        ok &= found
+
+        print('--- UNTRANSCRIBED dev/eval-by-rank puzzle is blocked with no clues.jsonl row (the 2026-12-05 fix) ---')
+        found = norm('גפרור') in ho
+        print(f'  גפרור blocked purely by by_date filename rank: {found} (expected True)')
         ok &= found
     finally:
         shutil.rmtree(tmp)
