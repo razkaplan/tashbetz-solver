@@ -3844,3 +3844,46 @@ caution for any FUTURE held-out boundary this project draws: check it is anchore
 puzzle DATE (the actual unit that must not leak), never to a row in a derived file whose
 existence depends on a side process (transcription) that the boundary itself must not
 depend on.
+
+## 2026-12-06: temporal-split drift (benchmark reuse as the corpus grows) — confirms the pattern, no importable fix
+Three WebSearch passes.
+
+1. **"temporal leakage benchmark drift evaluation split growing over time machine
+   learning"** — a genuinely useful hit even though none of it is about crosswords.
+   "Which Leakage Types Matter?" (arXiv 2604.04199, a 2,047-benchmark-dataset survey)
+   and TabReD (2406.19380) both document the exact shape of today's lever: a
+   time-ordered split computed once and then reused does not stay correct as the
+   underlying timeline grows past it — TabReD explicitly recommends reporting
+   performance across several expanding cutoffs so drift is visible rather than frozen
+   at whatever the split looked like when it was drawn, which is precisely the
+   "freeze and union, never recompute away protection" design shipped today, arrived at
+   independently by reasoning about this project's own `by_date_dir` ranking rather than
+   from this paper. Transfer: corroboration of the failure class, not a new technique —
+   these papers are about recommender/tabular temporal splits, not puzzle-answer leakage,
+   and their proposed fix (rolling-origin evaluation, reporting a drift curve) solves a
+   different problem (measuring HOW MUCH a model degrades over time) than this project's
+   (making sure a benchmark date's gold answer can never silently re-enter the trainable
+   corpus). Cited for the corroboration, not imported.
+2. **"cryptic crossword clue solving candidate generation definition span 2026"** —
+   reproduced only already-cited work (Andrews & Witteveen 2506.04824's LLM-candidates-
+   plus-Python-formalisation pipeline, 2412.09012's definition-span framing). No new
+   technique surfaced. Not transferable beyond what DAILY.md's queue item 9 already
+   extracted from these same two papers.
+3. **"Hebrew morphology lexicon coverage crossword solver NLP 2026"** — reproduced the
+   2006-07 HAMSAH/Haifa-lexicon papers already cited in this file (see the earlier
+   "Hebrew NLP lexicon-coverage search" entry) plus a 2024 ACL Findings lexicon-FREE
+   parsing paper (predicting whole tokens instead of relying on an external lexicon) —
+   interesting for queue item 10's standing lexicon-coverage gap in the abstract, but it
+   trades a coverage problem for a different one (no segmentation/analysis at all without
+   a trained model this project has no path to train or fetch), so not a concrete next
+   step either. No 2026-dated Hebrew-crossword-specific work exists in searchable form.
+
+**Transfer: today's lever (pinning the held-out date split) was root-cause engineering
+on this project's own `heldout.py`, not an imported method** — the literature search's
+value here is entirely corroborative: two independent fields (recommender/tabular ML,
+and — per 2026-12-05's own entry — Hebrew NLP corpus construction) both document the
+same underlying lesson, that a held-out boundary computed once from "the newest N right
+now" rots silently as the timeline it's drawn from keeps growing, and the fix is to pin
+what was once decided rather than keep re-deriving it live. No paper above hands this
+project a ready-made mechanism for the actual candidate-generation or definition-fit
+bottlenecks (queue items 1 and 9) that remain this project's real open problems.
