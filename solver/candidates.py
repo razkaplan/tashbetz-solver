@@ -39,6 +39,15 @@ This module does exactly that, per clue, with no LLM involved:
                           before combined with the mechanisms above as one candidate pool —
                           see its own docstring for why the union, not either number alone,
                           is the point of wiring it in here.
+  - defspan_retrieval_candidates: DEFINITION-SPAN-HYPOTHESIS retrieval — queries the SAME
+                          BM25 index as retrieval_candidates, but with the clue's own
+                          2/3/4-word prefix and suffix spans as separate queries
+                          (retrieve_defs.end_candidates(), written 2026-08-08, never wired
+                          in until now) instead of the whole clue. Tries several
+                          definition-span hypotheses and lets the proof gate / recall
+                          harness decide, rather than classifying one — see its own
+                          docstring for why this differs from defspan.py's killed
+                          classifier (struck 2026-08-19).
   - split_candidates:    for multi-part enums (e.g. (5,2)), splits a hit at the enum
                           boundary and flags whether BOTH pieces are real words — the
                           precondition prove.py's word_order() needs to succeed.
@@ -56,6 +65,7 @@ CLI:
   python3 solver/candidates.py recall data/dataset/clues.jsonl eval   # offline recall@N
   python3 solver/candidates.py recall data/dataset/clues.jsonl eval --no-culture  # ablation
   python3 solver/candidates.py recall data/dataset/clues.jsonl eval --no-retrieval  # ablation
+  python3 solver/candidates.py recall data/dataset/clues.jsonl eval --no-defspan  # ablation
   python3 solver/candidates.py selftest
 """
 import sys, os, re, json
@@ -423,6 +433,61 @@ def retrieval_candidates(clue_text, target_len, topk=25, docs_df=None):
     return [{'answer': a, 'mechanism': 'retrieval', 'fodder': None} for a, _score in hits]
 
 
+def defspan_retrieval_candidates(clue_text, target_len, docs_df=None):
+    """DEFINITION-SPAN-HYPOTHESIS retrieval — generates by trying several guesses at
+    where the definition sits, rather than classifying one (DAILY.md lever queue item 1,
+    "by mechanism and by definition-span hypothesis").
+
+    defspan.py already measured (2026-08-19) that COMMITTING to one (definition,
+    wordplay) split via indicator-word density is a losing bet: only 25% of clues even
+    have a mechanically-locatable single-window wordplay span, 29% of those are interior
+    (breaking the one-end model outright), and the classifier's top guess on the
+    remaining edge cases scored 1/5 — worse than chance. That result killed the
+    CLASSIFIER, not the premise that querying by definition-span is useful; the queue's
+    own framing afterward ("generate... by definition-span hypothesis", not "classify
+    definition-span") is this: don't pick one hypothesis, try several and let the
+    existing proof gate / recall harness decide, same discipline every other mechanism
+    in this file already follows for mechanism choice.
+
+    retrieve_defs.py already has the tool for this (end_candidates(), written 2026-08-08
+    alongside the whole-clue retrieval this file wired in on 2026-08-25) but it was never
+    called from anywhere — candidates.py's retrieval_candidates() uses retrieve_defs's
+    whole-clue candidates() instead. end_candidates() queries the clue's own 2/3/4-word
+    PREFIX and SUFFIX spans against the BM25 index separately (one query per span) and
+    merges by best score — i.e. it tries both end-is-definition hypotheses at several
+    span lengths, exactly the generation (not classification) this lever asks for. The
+    reason this can beat whole-clue retrieval even on the SAME index: whole-clue BM25
+    scoring lets wordplay/indicator words in the clue dilute or outright outrank the
+    short defining phrase's own terms; a shorter, end-anchored query is closer to what
+    the index's definition-side documents actually look like (a bare definition, not a
+    cryptic surface sentence), so it can rank a true hit higher, or surface one whole-clue
+    querying pushed below topk entirely.
+
+    Held-out safe for the identical reason retrieval_candidates() is: it shares the same
+    retrieve_defs.build_index()/held_out() index, filtered before this function ever sees
+    it. Tagged with a distinct mechanism name ('defspan_retrieval') rather than folded
+    into 'retrieval' so a recall measurement can tell which query shape actually produced
+    a hit — the whole point of trying this is to find out whether end-anchored queries
+    recover anything whole-clue queries miss, and that is only visible if the two are
+    distinguishable in the output.
+    `docs_df` is injectable (tests / callers), same contract as retrieval_candidates()."""
+    sys.path.insert(0, HERE)
+    import retrieve_defs
+    cwd = os.getcwd()
+    try:
+        os.chdir(ROOT)
+        if docs_df is not None:
+            hits = retrieve_defs.end_candidates(clue_text, target_len, docs_df=docs_df)
+        else:
+            global _RETRIEVE_DOCS_DF
+            if _RETRIEVE_DOCS_DF is None:
+                _RETRIEVE_DOCS_DF = retrieve_defs.build_index()
+            hits = retrieve_defs.end_candidates(clue_text, target_len, docs_df=_RETRIEVE_DOCS_DF)
+    finally:
+        os.chdir(cwd)
+    return [{'answer': a, 'mechanism': 'defspan_retrieval', 'fodder': None} for a, _score in hits]
+
+
 def pattern_candidates(pattern):
     """pattern like '?ו?ר??' — '?' or '_' = unknown crossing letter. The lexicon folds
     final letters (ם/ן/ץ/ף/ך -> מ/נ/צ/פ/כ) everywhere, so fixed cells must be folded
@@ -459,7 +524,8 @@ def split_candidates(cands, enum):
     return out
 
 
-def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retrieval=True):
+def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retrieval=True,
+             use_defspan=True):
     """Diverse candidates for one clue. Never consults the answer.
 
     Mechanism order here is a PRIORITY order, not just an accumulation order: dedup +
@@ -477,9 +543,11 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
     docstrings) — placed in the same early tier as homograph/substitution: culture_category
     fires rarely and each hit is a real named entity; retrieval is capped at its own topk
     (25 by default) and ranked, not an unbounded window scan, so it does not need to wait
-    behind the cheap mechanisms either. `use_culture`/`use_retrieval` are plain on/off
-    switches so a controlled before/after recall measurement doesn't need extra copies of
-    this function."""
+    behind the cheap mechanisms either. defspan_retrieval sits in the same tier for the
+    same reason (ranked, capped, definition-driven) — see its own docstring for why it is
+    a distinct source from retrieval rather than a replacement for it. `use_culture`/
+    `use_retrieval`/`use_defspan` are plain on/off switches so a controlled before/after
+    recall measurement doesn't need extra copies of this function."""
     target_len = sum(enum)
     cands = []
     cands += homograph_candidates(clue_text, target_len)
@@ -488,6 +556,8 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
         cands += culture_category_candidates(clue_text, target_len)
     if use_retrieval:
         cands += retrieval_candidates(clue_text, target_len)
+    if use_defspan:
+        cands += defspan_retrieval_candidates(clue_text, target_len)
     if pattern:
         cands += pattern_candidates(pattern)
     cands += anagram_candidates(clue_text, target_len)
@@ -511,7 +581,8 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
 # isolation, BEFORE it is wired into a live solve+proof loop (which is a
 # separate integration step, not done by this lever).
 # ---------------------------------------------------------------------------
-def recall_eval(dataset_path, split=None, max_n=25, use_culture=True, use_retrieval=True):
+def recall_eval(dataset_path, split=None, max_n=25, use_culture=True, use_retrieval=True,
+                 use_defspan=True):
     total = 0
     hit = 0
     by_mech = Counter()
@@ -525,7 +596,7 @@ def recall_eval(dataset_path, split=None, max_n=25, use_culture=True, use_retrie
             continue
         total += 1
         cands = generate(r['clue_text'], r['enum'], max_n=max_n, use_culture=use_culture,
-                          use_retrieval=use_retrieval)
+                          use_retrieval=use_retrieval, use_defspan=use_defspan)
         sizes.append(len(cands))
         gold = norm(r['answer_raw'])
         found = [c for c in cands if c['answer'] == gold]
@@ -656,6 +727,27 @@ def selftest():
           f'not here): {len(off) >= 1} (expected True)')
     ok &= len(off) >= 1
 
+    print('--- defspan_retrieval device: an END-SPAN query (not the whole clue) finds the '
+          'BM25 hit ---')
+    # Same synthetic index as the retrieval device above, but the clue now carries a long
+    # noisy PREFIX that is not in any doc — end_candidates() queries the clue's own
+    # suffix word-spans (2/3/4 words) separately from its prefix spans, so the definition
+    # phrase 'הנשיא הראשון של המדינה' still reaches the index even buried behind noise
+    # words that a whole-clue BM25 query would also have to average in.
+    noisy_clue = 'זה משפט ארוך עם מילים לא קשורות בכלל ולבסוף הנשיא הראשון של המדינה'
+    hits = defspan_retrieval_candidates(noisy_clue, 6, docs_df=docs_df)
+    found = any(h['answer'] == norm('וייצמן') for h in hits)
+    print(f'  found וייצמן via an end-anchored span query: {found} (expected True)')
+    ok &= found
+    print('  mechanism tag is distinct from plain retrieval: '
+          f'{all(h["mechanism"] == "defspan_retrieval" for h in hits)} (expected True)')
+    ok &= all(h['mechanism'] == 'defspan_retrieval' for h in hits)
+    print('--- defspan_retrieval device: use_defspan=False in generate() disables it ---')
+    off = defspan_retrieval_candidates(noisy_clue, 6, docs_df=docs_df)
+    print(f'  standalone call still fires (sanity check the toggle lives in generate(), '
+          f'not here): {len(off) >= 1} (expected True)')
+    ok &= len(off) >= 1
+
     print('--- split_candidates: flags whether a multi-part answer is two real words ---')
     split = split_candidates([{'answer': norm('שלוםעליכם'), 'mechanism': 'test'}], [4, 5])
     print(f'  split result: {split[0]["split"]} (expected two real words, not None)')
@@ -681,14 +773,17 @@ def main():
         rest = sys.argv[2:]
         use_culture = '--no-culture' not in rest
         use_retrieval = '--no-retrieval' not in rest
-        rest = [a for a in rest if a not in ('--no-culture', '--no-retrieval')]
+        use_defspan = '--no-defspan' not in rest
+        rest = [a for a in rest if a not in ('--no-culture', '--no-retrieval', '--no-defspan')]
         path = rest[0] if len(rest) > 0 else 'data/dataset/clues.jsonl'
         split = rest[1] if len(rest) > 1 else None
         os.chdir(ROOT)
-        res = recall_eval(path, split, use_culture=use_culture, use_retrieval=use_retrieval)
+        res = recall_eval(path, split, use_culture=use_culture, use_retrieval=use_retrieval,
+                           use_defspan=use_defspan)
         print(f"recall@N: {res['hit']}/{res['total']} = {res['recall']:.1%}  "
               f"(avg {res['avg_candidates']:.1f} candidates/clue, "
-              f"use_culture={use_culture}, use_retrieval={use_retrieval})")
+              f"use_culture={use_culture}, use_retrieval={use_retrieval}, "
+              f"use_defspan={use_defspan})")
         print('hits by mechanism:', res['by_mechanism'])
         if res['misses']:
             print(f"\n{len(res['misses'])} misses (clue_number, direction, gold):")

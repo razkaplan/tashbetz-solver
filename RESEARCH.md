@@ -910,3 +910,65 @@ priority 2. Wiring in an already-built, already-audited tool as one more candida
 is not itself a research question — it is closing a gap between what the project's own
 research queue prioritized in 2026-08-08 and what got implemented, which is worth doing
 regardless of whether today's literature sweep turned up anything new.
+
+## 2026-12-07
+
+First run since 2026-09-07 (the gap is real — the solver side of this project was idle
+for three months while the site/nativ side kept shipping, per git log). Re-bootstrapped
+from scratch (`data/` is gitignored); `./bootstrap.sh --dev-only` succeeded FULLY this
+time, including the 14across scrape (52/52 puzzles, 0 bot-check failures) — the first
+clean bootstrap in the log's history to need no image-fallback workaround at all.
+
+**Search 1: "cryptic crossword definition span detection candidate generation 2025 2026
+arxiv".** Surfaced one genuinely new citation not in this file before: **arXiv 2412.09012**
+(Sadallah et al.-adjacent work, cited there), which evaluates LLMs on extracting a clue's
+definition span directly and on solving clues end to end, describing the same "definition
+sits at one end" premise `defspan.py` already tested and partly falsified (29% of this
+setter's mechanically-locatable cases are interior). **Transfer: narrow.** Their
+definition-extractor is an LLM call, not a rule-based classifier — this project's standing
+"Things already tried" entry already struck "LLM verifiers judging plausibility", and
+while extracting a SPAN is a different task from judging an ANSWER, wiring in a scripted
+LLM-API call would be an architecture change this codebase doesn't otherwise make (every
+solver/*.py tool here is plain Python that an agent calls, not a tool that itself calls an
+LLM) — noted as a real but not buildable-today lead, not pursued this run. The other
+hits (2407.08824, 2506.04824, 2103.01242/Cryptonite) are all already logged here from
+prior runs; nothing new there.
+
+**Search 2: "Hebrew morphology candidate generation retrieval augmented crossword solver
+LLM 2025".** No Hebrew-specific crossword-solving work exists (confirmed again, same null
+result as every prior sweep). One adjacent, actually useful hit: a Politecnico di Torino
+paper on **Italian** crossword solving (CEUR-WS vol. 4195, 2025) compares a lexical BM25
+retriever, a dense semantic retriever, and a hybrid retrieve-and-rerank pipeline (LLM as
+reranker) for clue->answer retrieval in a morphologically rich, non-English language —
+about as close a published analogue to this project's retrieval setup as exists. Their
+finding: **dense semantic retrieval beat BM25 outright**, and both beat the task's
+baseline. **Transfer: real, and it complicates a standing conclusion here.** A 2026-08-2x
+entry in this file ("BM25 vs. embedding retrieval, re-checked") concluded BM25 is the
+stronger default "at this corpus's scale" with embeddings not worth the complexity —
+that conclusion predates today's find and was reached without this specific comparison in
+hand. Disclosed honestly rather than silently reconciled: the Italian result is for a
+different language and a different (almost certainly larger) corpus, so it does not
+directly overturn the standing call, but it is real counter-evidence from the closest
+published analogue this project has found, and the right-sized next step is not "switch
+to embeddings" on today's budget but flagging that the BM25-is-enough conclusion should be
+re-tested, not treated as settled, next time retrieval quality is the chosen lever —
+especially since today's own measurement (below) shows the CURRENT BM25 retrieval's
+recall is itself small (2/28) and query-shape-sensitive, exactly the regime where a
+stronger retriever would matter most.
+
+**Today's lever, chosen from the above plus the standing queue.** Queue item 1(d)
+("candidate generation... by definition-span hypothesis", current priority per the
+runbook) already has a concrete, never-wired tool sitting in the codebase for exactly
+this: `solver/retrieve_defs.py`'s `end_candidates()` (written 2026-08-08 alongside the
+whole-clue `candidates()` function, but never called from anywhere — `candidates.py`'s
+`retrieval_candidates()`, wired in 2026-08-25, uses whole-clue `candidates()` only).
+`end_candidates()` queries the clue's own 2/3/4-word prefix AND suffix spans against the
+BM25 index as SEPARATE queries and merges by score — i.e. it already generates by
+definition-span hypothesis (try both ends, several span lengths) rather than classifying
+one, which is exactly what `defspan.py`'s indicator-density CLASSIFIER got wrong
+(struck 2026-08-19; see "Things already tried" in DAILY.md) without that being a strike
+against the generate-don't-classify framing itself. This is a low-risk, well-scoped,
+previously-flagged gap closure rather than a new research bet, which is why it was chosen
+over the (real but not buildable-today) LLM-definition-extraction lead above. See DAILY.md
+for the implementation (`candidates.py`: `defspan_retrieval_candidates`, `--no-defspan`
+ablation flag) and the measured, audited result.
