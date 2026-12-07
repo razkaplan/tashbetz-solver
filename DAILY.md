@@ -21,9 +21,67 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **Definition-span locatable rate (new, offline, diagnostic)** | **25% (7/28)** have mechanically-locatable single-window wordplay; of those 29% (2/7) are interior, not edge; classifier agreement on edge cases **1/5** | not a target — this diagnostic KILLED the lever, see log |
 | **`solve_pass.py` LIVE blind trial — cumulative (3 trials)** | **40% precision (2/5 committed)**: 2026-08-16 was 1/2 on a partial 21/28-clue puzzle (2026-06-12); 2026-08-22 was **0/2**, 7.1% coverage, on a FULL 28/28-clue puzzle (2026-05-15); **2026-08-27 is 1/1 = 100% precision but 5.3% coverage (1/19), 0% suggestion hit-rate (0/10)**, on 2026-07-10 (19/28 clues) — FIRST trial run with `retrieval_candidates` live (wired 2026-08-25, never live-trialed since); it contributed ZERO candidates all puzzle (grepped the transcript for `(retrieval, fodder=` hits — none), matching today's own offline recall@N finding on this same puzzle (0/19 with or without retrieval); the one correct commit came from `wiki.py` culture-fact lookup, not from any candidate generator | n=5 — still small; retrieval's live debut is a null result on this puzzle, not a regression, but not the coverage lift the queue hoped for either; see log |
 | **Candidate recall@N with `culture_category_candidates` added (new, offline, definition-driven)** | **0% (0/28)**, on 2026-06-19 — mechanism fired on only 1/28 clues (avg candidates/clue 10.5 → 11.4); its one firing (339 raw candidates, an "author" category hit) matched 0 gold | not yet a target — small-n diagnostic, see log |
+| **Candidate recall@N with `defspan_retrieval_candidates` added (new, offline, end-anchored BM25 retrieval)** | **10.7% (3/28) with or without it**, on 2026-05-29 (first run since 2026-09-07; corpus is mordo-only this run, no note.co.il) — defspan_retrieval fires standalone at the SAME 10.7% (3/28) as whole-clue retrieval alone, and the two mechanisms hit the identical 2 clues (26A `פחותאבלכואב`, 1D `ברישניקוב`) — ZERO net new recall when combined | not yet a target — diagnostic; n=1 puzzle, a null (redundant-not-additive) result, see log |
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
-Last lever added (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
+Last lever added (2026-12-07): **wired `retrieve_defs.end_candidates()` (definition-span-hypothesis
+BM25 retrieval, written 2026-08-08, never called from anywhere) into `candidates.py` as a new
+`defspan_retrieval_candidates` mechanism** — queue item 1(d)'s current framing, "generate... by
+definition-span hypothesis" rather than classify one (the approach `defspan.py`'s indicator-density
+CLASSIFIER got struck for 2026-08-19 was committing to ONE hypothesis, not the premise of trying
+several). `end_candidates()` already queries the clue's own 2/3/4-word prefix AND suffix spans as
+separate BM25 queries against the same index `retrieval_candidates` uses, merged by score — exactly
+"try both end-is-definition hypotheses, let the proof gate/recall harness decide" rather than commit
+to one. First run since 2026-09-07 (a 3-month gap — the solver side was idle while nativ/site work
+continued, confirmed via `git log`). `./bootstrap.sh --dev-only` succeeded FULLY this run: 52/52
+puzzles from 14across, 0 bot-check failures, the first completely clean bootstrap in this log's
+history. Transcribed 2026-05-29 (the canonical dev puzzle) fresh from `data/images/2026-05-28.jpg`,
+28/28 clues, 0 enum-sum mismatches against the real 14across gold answers (not the image-fallback
+technique — real crowd data was available this run). The mechanical-only baseline reproduced the
+historical 3.6% (1/28, the same anagram hit) exactly, a strong cross-check that today's independent
+transcription is correct. Crawled `scraper/crawl_defs.py mordo` fresh (11,959 pairs with parsed
+answers; `note.co.il` was NOT crawled this run — out of scope for a single-lever run, see NOT DONE).
+MEASURED, controlled (`python3 solver/candidates.py recall data/dataset/clues.jsonl eval
+[--no-culture] [--no-retrieval] [--no-defspan]`): mechanical-only **3.6% (1/28)**; **+ whole-clue
+retrieval alone: 10.7% (3/28)**; **+ defspan_retrieval alone (no whole-clue retrieval): 10.7% (3/28)**
+— the SAME number, via its own independent end-anchored queries; **+ both together: 10.7% (3/28),
+unchanged from retrieval alone** — defspan_retrieval's 2 hits are a strict subset (in fact exactly
+equal to) retrieval's 2 hits on this puzzle (verified directly by diffing which clue numbers each
+mechanism hits: both hit 26A and 1D, nothing else, on both sides). HONEST READ: this is a real,
+audited NULL result for incremental recall on this single puzzle — the new mechanism is not broken
+(it correctly reproduces real hits through a genuinely different query path, and its own selftest
+demonstrates it recovering a hit a noisy-prefix whole-clue query would be expected to dilute) but it
+did not find anything whole-clue retrieval was missing here. Shipped anyway rather than discarded,
+for the same reason `culture_category_candidates` (2026-08-24, also a small-n mostly-negative result)
+was shipped: it is cheap (capped, ranked, not a combinatorial scan), correctly audited, and closes a
+previously-flagged, already-built, never-wired gap — whether it earns its keep on a SECOND puzzle
+(where whole-clue retrieval's noise-dilution risk may bite harder, e.g. a longer or more credit-heavy
+clue) is exactly the next data point, not assumed from n=1. AUDITED: `lexicon.held_out_answers()`
+and `retrieve_defs.held_out()` both confirmed (computed, not assumed) to block all 28 of this
+puzzle's own gold answers. Both of defspan_retrieval's hits' source docs confirmed `pid=None`
+(external mordo corpus — a "books/albums by Yehonatan Gefen" listing for 26A, a "Russian-American
+ballet dancer" listing for 1D/Baryshnikov), not this project's own puzzle text. No forbidden reads:
+14across was used only through bootstrap's own sanctioned scrape path; no answers site was queried
+directly, no solution image was needed since 14across succeeded. No implausible jump: defspan_retrieval
+alone (10.7%) exactly matches whole-clue retrieval alone (10.7%) rather than exceeding or regressing
+it, and combined stays flat at 10.7% — nothing here crosses the ~15-point suspicion bar. All 5
+affected selftests (`candidates.py`, `retrieve_defs.py`, `lexicon.py`, `prove.py`, `substitutions.py`)
+re-run clean; `candidates.py selftest` gained two new checks for the new mechanism (an end-anchored
+query recovering a hit behind a noisy prefix; the `use_defspan=False` toggle). RESEARCH (full entry
+in RESEARCH.md): one new citation (arXiv 2412.09012, LLM-based definition-span extraction — judged
+not buildable today, this codebase's solver/*.py tools are plain Python an agent calls, not tools
+that themselves call an LLM) and one genuinely new, honestly-disclosed counter-data-point to a
+standing conclusion: a 2025 Italian-crossword retrieval paper found DENSE semantic retrieval beating
+BM25, which complicates (without directly overturning — different language/corpus) this project's
+own 2026-08-2x "BM25 is the stronger default" call; flagged as worth re-testing, not acted on today.
+NOT DONE, honestly: did not crawl `note.co.il` (mordo-only corpus this run, smaller than several
+prior runs' combined corpus — today's absolute recall numbers are not directly comparable to e.g.
+2026-08-30's 14.3%, only the WITH-vs-WITHOUT-defspan comparison on the SAME corpus is the controlled
+part of this result); did not re-measure on a second puzzle (the natural next step given today's
+null result, out of scope for one lever); did not act on the BM25-vs-dense-retrieval research finding
+beyond disclosing it; did not merge or otherwise act on any open PR.
+
+Previous lever (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
 `retrieval_candidates` on 2026-06-26 — the puzzle 2026-08-28/08-29 both flagged as still
 needing a bigger corpus and no run had finished re-transcribing — this time FULLY (28/28
 clues, not the 18/28 partial 2026-08-26 left) and against a corpus grown far past any
@@ -518,6 +576,13 @@ propagated), `blank`. Score with `python3 evals/run_eval.py <file>`.
    leak-adjacent vector — it named 2 of today's 4 gold answers in a prior entry, before
    this run's required reading. Worth a future lever (redact specific answer strings from
    log prose, or split required-reading history from an answer-bearing appendix).
+   2026-12-07 (first run after a 3-month gap): wired `retrieve_defs.end_candidates()`
+   (definition-span-hypothesis BM25, built 2026-08-08, never called) into `candidates.py`
+   as `defspan_retrieval_candidates`. Measured NULL on 2026-05-29 (mordo-only corpus,
+   no note.co.il this run): defspan alone = whole-clue retrieval alone = 10.7% (3/28),
+   combined stays 10.7% — defspan's 2 hits are exactly retrieval's 2 hits, no net new
+   recall. Shipped (cheap, correctly audited, closes a previously-flagged gap) but this is
+   an honest null, not a positive result; a second puzzle is the real next test. See log.
 2. ~~Definition-span detection~~ — TRIED 2026-08-19, NEGATIVE. See log and "already
    tried" below. Do not re-attempt without a fundamentally different signal (not
    indicator-word density).
@@ -2427,3 +2492,27 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   "כולם חפצים מהבית" theme (an אוטובוס was due to appear on 09-08).
   Gates: ui_smoke 9/9 pages at both widths, topicgen_eval 52/52 boards,
   url_guard clean (6,071 URLs, none dropped), nativ regression 22/22.
+
+- 2026-12-07: **candidate generation, queue item 1(d)'s current framing — "generate...
+  by definition-span hypothesis", not classify one.** First run since 2026-09-07 (three
+  months idle on the solver side; confirmed via `git log` that only nativ/site work
+  shipped in the gap). See RESEARCH.md for today's search; see the state table above for
+  the full measurement/audit writeup. Summary: wired `retrieve_defs.end_candidates()`
+  (built 2026-08-08, never wired in) into `candidates.py` as `defspan_retrieval_candidates`
+  — queries the clue's own 2/3/4-word prefix and suffix spans against the BM25 index
+  separately instead of the whole clue, i.e. generates by definition-span hypothesis
+  rather than committing to one (the thing `defspan.py`'s classifier got struck for).
+  `--no-defspan` ablation flag added to `candidates.py recall`, two new selftest checks.
+  Bootstrap was fully clean this run (52/52 14across puzzles, no bot-check failures — a
+  first). Transcribed 2026-05-29 fresh (28/28 clues, 0 mismatches, reproduces the
+  historical 3.6% mechanical baseline exactly). MEASURED: defspan_retrieval alone matches
+  whole-clue retrieval alone (10.7%/3-28 each), and combined stays at 10.7% — a real,
+  audited NULL result: the new mechanism works (verified via its own selftest and by
+  checking it hits the same 2 real, externally-sourced, pid=None answers retrieval already
+  found) but adds no NEW recall on this one puzzle. Shipped anyway, same reasoning
+  2026-08-24's `culture_category_candidates` used for a comparable small-n negative-ish
+  result: cheap, correctly audited, closes a previously-flagged gap, and a second puzzle
+  is the honest next test rather than assuming n=1 settles it. `note.co.il` was not
+  re-crawled this run (mordo-only corpus, smaller than several prior runs'), so today's
+  absolute recall numbers are not comparable across runs — only the on/off comparison on
+  today's own corpus is controlled. No PR backlog existed to merge/close.
