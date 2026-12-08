@@ -3887,3 +3887,63 @@ now" rots silently as the timeline it's drawn from keeps growing, and the fix is
 what was once decided rather than keep re-deriving it live. No paper above hands this
 project a ready-made mechanism for the actual candidate-generation or definition-fit
 bottlenecks (queue items 1 and 9) that remain this project's real open problems.
+
+## 2026-12-08
+
+Three WebSearch passes: (1) "cryptic crossword solver candidate ranking definition fit
+LLM 2026", (2) "Hebrew morphology NLP crossword wordplay segmentation research 2025
+2026", (3) a follow-up extended search on the one genuinely new hit from (1).
+
+1. **Darmok: Championship Cryptic Crossword Solving via Constraint Tightening and
+   Resilient Orchestration** ([arXiv:2611.13557](https://arxiv.org/abs/2611.13557),
+   Chatterjee, submitted November 2026) — genuinely new, not previously cited in this
+   file (checked directly: zero hits for "Darmok" or "2611.13557" before today).
+   Claims error-free solving of all seven puzzles at the 55th Times Crossword
+   Championship, faster than every human competitor, plus 99.17% accuracy across 3,876
+   daily campaign clues. Method (from search snippets, full paper not fetched): cross-
+   checks clues across three independent models in rounds, uses verified CROSSING
+   LETTERS to unlock harder clues once confirmed, and a whole-puzzle model plus
+   dictionary lookups fills remaining gaps without overwriting confirmed words. One
+   concrete, actionable-sounding number: without its candidate-frequency fallback, a
+   published symbolic wordplay verifier solves HALF as many clues as a zero-cost
+   candidate-frequency baseline on its own 200-clue validation set (14.0% vs 28.0%) —
+   i.e. for RANKING among already-generated candidates, how often independent rounds
+   agree on an answer can outperform a sophisticated symbolic proof check.
+   **Transfer: mostly no, for two reasons.** First, the headline mechanism (multi-round
+   cross-checking, crossing-letter propagation to unlock harder clues, a final
+   dictionary-lookup pass) is not new to this project under a different name: `sweep.py`
+   (re-crack worklist ordering, 2026-08-09 onward through 2026-12-02's margin-based
+   ordering), the N-run consensus experiments (PLAN_V2 v4/v5, "majority-vote consensus:
+   reverses sign with run quality"), and the proof gate itself are this project's own
+   versions of the same ideas, already measured here with mixed (not uniformly positive)
+   results on this specific setter — Darmok's English-cryptic, standard-device,
+   large-corpus setting is a much easier environment (the paper's own baseline numbers
+   are from Times/daily puzzles, not a setter reputedly among the hardest in its
+   language). Second, it is English-only with no claimed Hebrew or RTL handling, and its
+   verifier/corpus infrastructure (a "published symbolic-LLM wordplay verifier" the
+   paper compares against) has no Hebrew equivalent to port. The one piece worth keeping
+   in mind for a FUTURE lever, not acted on today: the candidate-frequency-beats-
+   verifier finding is a data point against this project's current precision-first,
+   proof-gate-only commit policy for the specific sub-case of RANKING a pool of already-
+   generated candidates — but this project's own "majority-vote consensus" lesson
+   (PLAN_V2: "reverses sign with run quality — helps weak runs, hurts strong ones") is a
+   direct Hebrew-setting counter-data-point already on file, so this is corroboration of
+   an open question, not a resolved import.
+2. Hebrew NLP search surfaced only previously-known general-purpose work, none new and
+   none crossword/wordplay-specific: AlephBERT (2104.04052), DictaBERT (2308.16687,
+   prefix segmentation/morphological tagging), a 2024 Hebrew homograph-disambiguation
+   study using contextual embeddings (2405.07099 — notes embeddings do well on
+   segmentation/morphosyntax but worse on pure word-sense ambiguity, which is exactly
+   the shape of this setter's homograph device, but offers no off-the-shelf tool, only a
+   challenge-set methodology), a 2024 ACL Findings whole-token parser avoiding
+   pipelined segmentation errors, and the standing "What's Wrong with Hebrew NLP?"
+   position paper (1908.05453). No work combining Hebrew morphology with crossword or
+   cryptic-wordplay segmentation exists in searchable form as of today — consistent
+   with every prior research pass in this file. **Transfer: none actionable today.**
+
+**Net: one genuinely new citation (Darmok), judged mostly non-transferable for the
+reasons above — its closest actionable idea (frequency-over-verifier ranking) is not a
+clean import but a data point on one side of a question this project's own consensus
+experiments already left open from the other side. No lever was built from today's
+research; today's lever (below) is a data/measurement action, not derived from the
+literature.**

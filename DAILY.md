@@ -28,6 +28,7 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **Candidate recall@N with `double_definition_candidates` added (new, offline, two-independent-half BM25 retrieval)** | **0% (0/21)** on 2026-05-21 (fresh puzzle) — mechanism fired on **0/21 clues**, not just missed gold: even relaxing the requirement to "gold appears in EITHER half's independent top-K alone" (not both), the gold answer was absent from both halves for every one of the 5 short [<=4]-letter slots checked (the class PLAYBOOK.md says is "overwhelmingly double definitions"); mechanical baseline 0.0%, `retrieval_candidates` alone (same corpus) 9.5% (2/21) shows the corpus itself isn't empty — this is a genuine per-mechanism null, not a corpus-availability artifact | not yet a target — n=1 puzzle, see log |
 | **Candidate recall@N with `homophone_candidates` added (new, offline, mechanical — the נשמע/sounds-like device, PLAYBOOK.md 1.6, ~4% of clues, previously NO generator or proof primitive at all)** | **3.6% (1/28), UNCHANGED** on 2026-05-29 (fresh 6th independent transcription, 28/28 clues, 0 enum mismatches, 0/15 grid-pattern mismatches) — but NOT a zero-fire result: the mechanism fired on **8/28 clues** (avg candidates/clue 11.7 -> 11.8), producing real phon-folded candidates each time, none matching gold. Root-caused, not just observed: this puzzle's own ONE homophone-CREDITED clue (22 across, carries the explicit "(עפ"י השמיעה של אליעזר כמון)" marker PLAYBOOK.md 1.6 names) needs vowel-letter flexibility (ה/ו/י insertion — "הזורזים" -> "אנזימים") that this v1's CONSONANT-CLASS-ONLY fold (ק/כ/ח, ט/ת, ס/ש, א/ע) deliberately does not model, disclosed in the code's own docstring rather than silently missed | not yet a target — diagnostic; a real, working mechanism with a clearly scoped (not silently narrow) gap |
 | **Candidate recall@N with `homophone_vowel_candidates` added (new, offline, mechanical — closes 2026-09-05's own disclosed gap: free ו/י vowel-letter insertion/omission, one letter of length difference)** | **3.6% (1/28), UNCHANGED** on 2026-05-29 (7th independent transcription, 28/28 clues, 0 enum mismatches — see log for a disclosed direction ambiguity found on ONE clue, 26 across, unrelated to this lever). Fired on **14/28 clues** (avg candidates/clue 11.8 -> 13.0), zero gold hits. Root-caused, not assumed: directly tested the mechanism against the SPECIFIC clue 2026-09-05 diagnosed as needing this ("22 across, הזורזים -> אנזימימ") and it produces **ZERO candidates for that clue, not a near-miss** — the two words' phon-folded consonant skeletons (הזורזימ vs אנזימימ) differ by far more than one ו/י, so 2026-09-05's own "vowel-insertion" diagnosis was itself an oversimplification of a more complex sound relationship this narrow, single-letter-edit device cannot reach either. A real, working extension of the device with a genuine (not contrived) negative result | not yet a target — diagnostic; the disclosed gap this closed turned out not to be the puzzle's actual gap once tested directly |
+| **2026-12-08: candidate recall@N, full mechanism set, fresh everything** | **4.8% (1/21)** on a fresh 21/28-clue transcription of 2026-05-29 (the standing across-1-13 gap), mechanical-only and full-defaults (culture+retrieval against a freshly crawled 9,298-pair `mordo` corpus) **identical** — retrieval found zero hits this run; confirmed this puzzle's historical retrieval hit's source document is simply absent from today's smaller crawl (grep-verified), a corpus-crawl-variance finding distinct from this lever's established puzzle-dependence | not yet a target — diagnostic; see log for why no live blind trial was attempted this run (a disclosed, non-optional process limitation: the same session that must read the gold file for enum validation cannot also blind-solve, and this run had no Agent-tool access to delegate to a fresh subagent) |
 | **Candidate recall@N with `substitution_candidates`' 3-part charade chain added (new, offline, mechanical — queue item 1(b)'s own disclosed next step: 3 ADJACENT clue words' mined substitutes concatenating to the full answer length, generalizing the existing 2-word case)** | **3.6% (1/28), UNCHANGED** on 2026-05-29 (8th independent transcription, 28/28 clues, 0 enum mismatches, 0/15 grid-pattern mismatches against the solved-recap image). **INCONCLUSIVE, disclosed rather than claimed negative**: the mechanism fired **0/28 clues** with `use_substitution_3part` on vs off (avg candidates/clue identical, 13.8 both ways) — but so did its existing 2-part sibling, checked directly (0 hits) against BOTH the small in-memory held-out-safe table this run's own severely hard-walled bootstrap produced (14across: 4/52 puzzles recovered, 236 explanations, 35 head words) AND, as an audit-only diagnostic never used for the scored number, the full committed `solver/lex/substitutions.json` (2,220 head words, restored via `git checkout` after this run's own smaller rebuild briefly overwrote it — bootstrap.sh's own documented warning caught before it was committed). Zero fires at EITHER corpus size for EITHER part-count means this specific puzzle's specific clue set has no adjacent-word substitution chain of any length, at 2 words or 3 — not evidence the 3-part device itself is broken (its own selftest, on synthetic data, proves it correctly finds a 3-way chain when one exists) or that it's a dead end, just that this run could not produce a puzzle where the baseline it extends already fires, which is the precondition for testing whether extending it helps | not yet a target — diagnostic; needs a puzzle where 2-part substitution already fires to be a real test, see log |
 | **Candidate recall@N with `charade_candidates` added (new, offline, mechanical, two-part-enum only)** | **3.6% (1/28), UNCHANGED**, on 2026-05-29 (freshly re-transcribed this run) — fired on all 10 of the puzzle's 2-part-enum clues (up to its own 200-candidate cap on 8 of them), matched gold on 0/10; avg candidates/clue 11.7 → 18.9, wall time 17.9s → 30.2s for the 28-clue eval | not yet a target — diagnostic; a real negative result on n=1 puzzle, see log |
 | **Candidate recall@N with `abbreviation_candidates` added (NEW 2026-09-14, offline, mechanical — PLAYBOOK.md 2.3's gematria/institution-abbreviation charade, "the signature device, ~27% of clues," the first generator here NOT built on `sub_fwd()`/14across at all)** | **3.6% (1/28), UNCHANGED** on 2026-05-29 (10th independent transcription, 28/28 clues, 0 enum mismatches, 0/15 solved-recap grid-pattern mismatches). Fired on **0/28 clues, 0 raw candidates** — a genuine zero-fire, not a masked one: avg candidates/clue identical with the toggle on or off. Root-caused, not just observed: only 1 of the puzzle's 28 clues even contains a curated trigger word (13 across, "בני טוב כמלחכין", contains טוב); traced by hand why even that one doesn't fire — טוב's fragment ט pairs with either neighboring literal word (בני, כמלחכין) but neither combination (בניט, טכמלחכינ's various destems) lands on a real lexicon word, so the mechanism's own per-candidate lexicon check correctly rejects it rather than silently missing it. UNCONFOUNDED by 14across's hard wall this run (0/52 puzzles recovered, see log) — unlike every substitution/container measurement before it, this table is curated from PLAYBOOK.md text, not mined, so today's flat result is a clean read on the mechanism itself, not a corpus artifact | not yet a target — diagnostic; n=1 puzzle with only 1 clue containing a trigger word at all — needs a puzzle whose clues actually use this device before calling it dead, see log |
@@ -11284,3 +11285,106 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   hand" pattern this file's own queue item 6 has flagged as not durable; did not
   reconcile PR #139's divergent branch; did not act on the backlog beyond continuing from
   its own deepest tip; did not merge, close, or re-base any PR.
+
+- 2026-12-08: **continuing `daily/2026-12-06-work` (PR #142), the deepest confirmed
+  lineage tip off `main` (checked via `git fetch` + `git merge-base --is-ancestor`; PR
+  #143, `claude/defspan-retrieval-1796646643`, bases on bare `main` and is NOT an
+  ancestor of this branch — not touched, see below).** Also reverted bootstrap's smaller
+  `solver/lex/substitutions.json` rebuild (the standing warning) before committing
+  anything.
+
+  **Scoped today's lever before building anything.** `candidates.py`'s mechanism list at
+  this lineage tip already covers every item this project's own queue (DAILY.md section
+  above) and PLAN_V2.md have named: anagram/anagram_phrase, hidden, reversal, homophone +
+  homophone_vowel, charade, segment + segment_substitution, substitution (1-4 part),
+  homograph, abbreviation, gematria, container + container_entity, culture_category,
+  retrieval + defspan_retrieval + end_candidates (PR #139's own idea, confirmed already
+  present under `defspan_retrieval_candidates`, which calls the identical
+  `retrieve_defs.end_candidates()` — so PR #139 is functionally subsumed, not merely
+  divergent; nothing to reconcile). `constraint_solve.py` (global constraint
+  optimization, PLAN_V2 item A) has been attempted multiple times (PRs #112/#118/#119/
+  #122), each negative. PLAN_V2 item H (validate on the easier/דקל בנו tier) remains
+  genuinely untried, but checked and found infeasible today: `scraper/
+  parse_answers_multi.py` can fetch that tier's answers+explanations from 14across, but
+  — like the main corpus — 14across never publishes original clue TEXT, only
+  answer+crowd-explanation; the easier tier's clue text lives in a DIFFERENT image
+  source (tartey_mashma) this repo has no fetch step or known URL manifest for, so this
+  item stays blocked on image-sourcing infrastructure this run did not have time to
+  build, not on anything solved today.
+
+  Given candidate-GENERATION is this saturated, today's lever was a fresh MEASUREMENT +
+  a disclosed PROCESS limitation, not new code.
+
+  **Research** (full detail, RESEARCH.md): one genuinely new citation, **Darmok**
+  (arXiv:2611.13557, Nov 2026) — claims error-free Times Championship solving and
+  99.17% on its daily-clue campaign via multi-round cross-model checking, crossing-
+  letter propagation, and a dictionary-lookup fallback. Judged mostly non-transferable:
+  its headline mechanism is this project's own `sweep.py`/consensus work under a
+  different name (already measured here with mixed results on this harder setter), it
+  is English-only with no Hebrew/RTL claim, and its one concrete actionable number
+  (candidate-frequency ranking beating a symbolic verifier 2x on its own validation set)
+  is a data point on one side of a question this project's own "majority-vote
+  consensus: reverses sign with run quality" finding already left open from the other
+  side — corroboration of an open question, not a resolved import. No lever was built
+  from it.
+
+  **Transcription.** Fresh ground-up transcription of the canonical dev puzzle
+  (2026-05-29) from `data/images/2026-05-28.jpg`: 21/28 clues (8 across, 13 down) — the
+  long-standing, previously-documented gap where across clues 1/7/8/9/10/11/13 are not
+  present in the printed clue column this setter's layout provides (queue item 8); the
+  13/13 down clues and 8/8 remaining across clues all transcribed. Bootstrap's 14across
+  scrape was fully clean this run (52/52 puzzles, 0 bot-check failures), so every
+  enumeration was validated against the REAL gold answer length from `data/answers/
+  by_date/2026-05-29.json` (not the image-fallback technique): **0/21 mismatches.**
+  Crawled a fresh `private_defs/mordo.jsonl` corpus (`scraper/crawl_defs.py mordo`):
+  9,298 raw pairs — markedly smaller than several recent runs' crawls (25k-66k), most
+  likely normal time/pagination variance in a feed this file's own history already
+  describes as non-monotonic run to run; disclosed, not chased down further today.
+
+  **Measured** (`python3 solver/candidates.py recall data/dataset/clues.jsonl dev
+  [--no-culture --no-retrieval]`): mechanical-only **4.8% (1/21)** — the same single
+  2-down anagram hit (`יחפניות`) this puzzle has reproduced across many independent
+  transcriptions, now on a 21-clue subset; **full defaults (every mechanism, including
+  retrieval against today's fresh 9,298-pair corpus): STILL 4.8% (1/21), UNCHANGED** —
+  retrieval and every other definition-driven mechanism fired ZERO hits this run.
+  Checked directly, not assumed: this puzzle's historical retrieval hit (26 across,
+  `פחותאבלכואב`, a Geffen/Poliker song reference) requires a specific document that is
+  simply ABSENT from today's crawl (`grep` for the phrase and for "גפן"+"פוליקר"
+  co-occurrence in `mordo.jsonl`: zero matches, vs. several prior runs' crawls that
+  contained it) — a genuine, puzzle-held-constant, corpus-crawl-variance negative
+  result, distinct from (not a repeat of) this lever's established "puzzle-dependent"
+  finding: this is the SAME puzzle that found hits before, now finding none, pointing
+  at crawl-to-crawl corpus variance as an additional, previously under-examined driver
+  alongside pure puzzle-dependence.
+
+  **Did NOT attempt a live blind trial — a disclosed process limitation, not a new
+  finding.** Every prior live trial in this project's history (confirmed via `grep
+  "fresh subagent" DAILY.md`: 2026-08-16, 2026-08-22, 2026-08-27, and others) delegated
+  the actual solving to a FRESH subagent with no access to `data/answers/**` or
+  `data/dataset/**`, precisely because the orchestrating session itself must read the
+  real gold-answer file to validate transcribed enumerations — a sanctioned, required
+  step every run performs — which makes that same session ineligible to also blind-
+  solve the puzzle it just validated. This run executed as a single forked worker
+  without access to the Agent tool (cannot spawn a fresh, answer-blind subagent of its
+  own), so once this session read `data/answers/by_date/2026-05-29.json` for enum
+  validation (as required), a self-conducted live trial for this puzzle was no longer
+  valid and was not attempted. Flagged for whichever future session has a full
+  orchestrating context (Agent-tool access): the delegation split is necessary, not
+  optional, and should be set up BEFORE reading the gold file, not worked around after.
+
+  **Audit.** `heldout.held_out_date_set()` confirmed (computed, not assumed) 2026-05-29
+  is protected before any measurement; `recall@N`'s hit/miss check is a mechanical
+  string-equality comparison with no researcher-judgment surface to bias. No forbidden
+  reads: 14across used only in its sanctioned real-answers role; clue text came only
+  from the public CDN image; the one gold-answer read was the required enum-validation
+  step, not a wordplay lookup. Implausibility check: 4.8% sits inside this puzzle's own
+  historical 3.6%-4.8% mechanical-baseline band (expected: the sample shrank from 28 to
+  21 clues, not the mechanism set) — nothing here crosses the ~15-point suspicion bar.
+  All 6 affected selftests (`candidates.py`, `retrieve_defs.py`, `lexicon.py`,
+  `prove.py`, `substitutions.py`, `heldout.py`) re-run clean.
+
+  NOT DONE, honestly: no live blind trial (see above); did not chase why today's mordo
+  crawl came back smaller than recent runs'; did not attempt PLAN_V2 item H (blocked on
+  missing easier-tier image infrastructure, see above); did not merge, close, or
+  re-base any PR; did not act on the ~96-open-PR backlog beyond continuing from its own
+  deepest confirmed tip.
