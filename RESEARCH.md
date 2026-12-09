@@ -3947,3 +3947,45 @@ clean import but a data point on one side of a question this project's own conse
 experiments already left open from the other side. No lever was built from today's
 research; today's lever (below) is a data/measurement action, not derived from the
 literature.**
+
+## 2026-12-09
+
+Three fresh searches (general cryptic-LLM/candidate-generation, Hebrew morphology/
+wordplay-segmentation, and a dated sweep for November-2026 crossword-CSP work),
+deliberately checking for anything newer than PR #144's 2026-12-08 pass rather than
+re-running its exact queries.
+
+**"cryptic crossword solving LLM 2026 definition span wordplay arxiv"** surfaced only
+the same standing citation family this file has logged on every pass since 2026-08-06:
+2403.12094 ("Are LLMs Good Cryptic Crossword Solvers?"), 2412.09012 ("What Makes Cryptic
+Crosswords Challenging for LLMs?"), 2506.04824 (Andrews & Witteveen, ICML 2025,
+candidate-then-verify), 2407.08824 (the proof-of-correctness paper this project's own
+`prove.py` already implements the Hebrew analogue of). Checked directly (grep on
+RESEARCH.md) rather than assumed: all four are already cited, several explicitly marked
+"re-logging" in prior entries — this is now the project's single most repeatedly
+rediscovered finding, which is itself informative: the field's visible cryptic-solving
+literature has not moved since this project started mining it.
+
+**"Hebrew morphology crossword solver NLP 2026 wordplay segmentation"** surfaced only
+the same standing Hebrew-NLP set (DictaBERT 2308.16687, the 2024 ACL Findings whole-
+token parser, the 2024 homograph-disambiguation challenge set 2405.07099, "What's Wrong
+with Hebrew NLP?" 1908.05453) — no work combining Hebrew morphology with crossword or
+cryptic wordplay exists in searchable form, exactly as every prior pass here has found.
+**Transfer: none, as established repeatedly.**
+
+**"arxiv November 2026 crossword solving candidate generation constraint satisfaction"**
+(extended search, explicitly dated) surfaced only pre-2024 foundational work already on
+file (Berkeley Crossword Solver, Dr.Fill, Cruciform, "Down and Across") — no paper from
+the stated window turned up at all, i.e. the search engine itself found nothing newer to
+return, not merely nothing relevant. This is weak evidence (search-engine recency bias
+against very fresh preprints is a known confound) but consistent with PR #144's own
+finding that even a deliberately dated query for recent work (which caught "Darmok" the
+day before) is now coming up empty session over session.
+
+**Net: no new citation today, and no lever follows from research** — the honest read
+after 10+ consecutive passes (2026-08-06 through today) finding the same ~8-paper family
+is that this project has now exhausted the public literature's relevance to this specific
+setting (a single very-hard Hebrew cryptic setter, ~1,450 own clues) more thoroughly than
+the setting itself has been exhausted; further research passes should budget less effort
+unless a genuinely new query angle presents itself, and say so rather than re-running the
+same searches to fill the "research" step pro forma.
