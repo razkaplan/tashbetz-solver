@@ -41,6 +41,26 @@ RE-RANKER, NOT GENERATOR: like deffit.py, this never invents a candidate — it 
 re-scores what candidates.py already produced. recall@N over the result is therefore
 identical to recall@N over the input by construction (see selftest).
 
+DICT-ONLY RESTRICTION (2026-12-10, this run's lever — closes 2026-10-29's own named
+next step, never attempted since: "restrict embed_fit scoring to candidates
+independently confirmed to be real, common words... where the embedding question
+becomes 'does this REAL word's meaning fit' rather than 'does this letter-string
+resemble the clue'"). 2026-10-29's own root-cause trace found the regression's culprits
+(אפחוזות, פחואותז) are letter-permutation strings that only exist as lex() members at
+all via candidates.py's broader, corpus-derived lexicon tiers — NOT the plain hspell/
+hwdb dictionary. Every candidates.py mechanism already restricts its OUTPUT to lex()
+members (or phrase-splits of them) by construction, so a bare "is this in lex() at
+all" filter would exclude nothing; what 2026-10-29 actually found noisy is lex()'s
+priority-2/3 corpus/culture tiers (crossword answers and named entities mined from this
+project's own corpus and he-wikipedia — real strings, but not what "a common word"
+ordinarily means), as distinct from lex()'s priority-1 tier (plain hspell + hwdb, the
+same "ordinary dictionary" tier RESULTS.md's own INTEGRITY FINDING already treats as
+safe and unfiltered). `rerank(..., dict_only=True)` scores ONLY priority-1 candidates
+with the real embedding; every other candidate gets a fixed sentinel below any
+realistic cosine score, so it can never outrank a dictionary word through surface
+overlap again, but is still present in the output (recall@N unchanged, by the same
+construction as the unrestricted path) and keeps its relative order among its peers.
+
 SAFETY PROPERTY: a frozen pretrained model never saw this project's gold answers at any
 point (no fine-tuning on our data, no held-out filtering needed) — unlike every
 corpus-built tool elsewhere in this project, there is no leak vector here at all.
@@ -56,7 +76,7 @@ are missing rather than failing obscurely.
 CLI:
   python3 solver/embed_fit.py score "<clue text>" <candidate>
   python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ...
-  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval   # see evalrerank()
+  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only]
   python3 solver/embed_fit.py selftest
 """
 import sys, os, re, json
@@ -126,12 +146,44 @@ def score(clue_text, candidate):
     return F.cosine_similarity(a, b, dim=0).item()
 
 
-def rerank(clue_text, cands):
+# Below any cosine similarity AlephBERT actually produces in practice (selftest/prior
+# measurements sit in 0.06-0.95 band); only used to push a non-dict-tier candidate to
+# the bottom of a dict_only rerank without lying about having scored it.
+NOT_DICT_TIER_SENTINEL = -2.0
+
+
+def _dict_priority_map():
+    """candidates.lex() word->priority map (1=hspell/hwdb, 2=corpus/private_defs,
+    3=culture) — imported lazily, same pattern evalrerank() already uses, so plain
+    score()/rerank() calls that never pass dict_only=True incur no extra import."""
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    cwd = os.getcwd()
+    try:
+        os.chdir(ROOT)
+        return cand_mod.lex()
+    finally:
+        os.chdir(cwd)
+
+
+def rerank(clue_text, cands, dict_only=False):
     """Stable-sorts candidate dicts (candidates.py's own shape, each with an 'answer'
     key) by embed_fit score, descending; ties preserve candidates.py's own
     mechanism-priority order. Returns NEW dicts (each carries an 'embed_fit' key);
-    never mutates the input or drops/adds a candidate."""
-    scored = [(score(clue_text, c['answer']), i, c) for i, c in enumerate(cands)]
+    never mutates the input or drops/adds a candidate.
+
+    dict_only (2026-12-10): when True, only a candidate at lex() priority 1 (plain
+    hspell/hwdb dictionary) gets a real embedding score; every other candidate is
+    pinned to NOT_DICT_TIER_SENTINEL, so it can be outranked by any dictionary word but
+    never outranks one through surface/subword overlap. See module docstring."""
+    lexmap = _dict_priority_map() if dict_only else None
+    scored = []
+    for i, c in enumerate(cands):
+        if dict_only and lexmap.get(c['answer']) != 1:
+            s = NOT_DICT_TIER_SENTINEL
+        else:
+            s = score(clue_text, c['answer'])
+        scored.append((s, i, c))
     scored.sort(key=lambda x: (-x[0], x[1]))
     out = []
     for s, _i, c in scored:
@@ -153,7 +205,7 @@ NON_RETRIEVAL_MECHANISMS = {
 # shaped. Conditional on recall@N (gold already in candidates.generate()'s pool) —
 # gold is used only to SCORE the outcome after generation, never to generate.
 # ---------------------------------------------------------------------------
-def evalrerank(dataset_path, split=None, max_n=25):
+def evalrerank(dataset_path, split=None, max_n=25, dict_only=False):
     sys.path.insert(0, HERE)
     import candidates as cand_mod
 
@@ -176,7 +228,7 @@ def evalrerank(dataset_path, split=None, max_n=25):
         if base_rank is None:
             continue
         recall_hit += 1
-        reranked = rerank(r['clue_text'], cands)
+        reranked = rerank(r['clue_text'], cands, dict_only=dict_only)
         re_rank = [c['answer'] for c in reranked].index(gold) + 1
         base_top1 += base_rank == 1
         rerank_top1 += re_rank == 1
@@ -254,6 +306,55 @@ def selftest():
           f'{all("embed_fit" in c for c in out)} (expected True)')
     ok &= all('embed_fit' in c for c in out)
 
+    print("--- dict_only: a candidate NOT at lex() priority 1 is pinned to the "
+          "sentinel and cannot outrank a real dictionary word, reproducing then "
+          "fixing 2026-10-29's own regression mode (a non-dict string scoring "
+          "higher by surface overlap) ---")
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    orig_lex = cand_mod.lex
+    # a synthetic lex() so this selftest never depends on which real strings
+    # happen to be priority-2/3 members today: 'שרה' is the plain-dictionary
+    # (priority 1) answer; 'שרהנוי' is a priority-2 (corpus-derived) string that
+    # shares a long literal substring with the clue's own surface, the exact
+    # surface-overlap confound 2026-10-29 found for real.
+    cand_mod.lex = lambda: {'שרה': 1, 'שרהנוי': 2, 'שולחן': 1}
+    try:
+        cands_do = [
+            {'answer': 'שרהנוי', 'mechanism': 'anagram', 'fodder': None},
+            {'answer': 'שרה', 'mechanism': 'pattern', 'fodder': None},
+        ]
+        out_unrestricted = rerank('מי שרה נוי בבוקר', cands_do)
+        out_restricted = rerank('מי שרה נוי בבוקר', cands_do, dict_only=True)
+        print(f'  unrestricted: first={out_unrestricted[0]["answer"]!r} '
+              f'(the surface-overlap confound this reproduces, not asserted either way)')
+        print(f'  dict_only=True: first={out_restricted[0]["answer"]!r} '
+              f'(expected שרה — the only priority-1 candidate)')
+        ok &= out_restricted[0]['answer'] == 'שרה'
+        print(f'  dict_only=True: the excluded candidate is still present, pinned to '
+              f'the sentinel, not dropped: '
+              f'{any(c["answer"] == "שרהנוי" and c["embed_fit"] == NOT_DICT_TIER_SENTINEL for c in out_restricted)} '
+              f'(expected True)')
+        ok &= any(c['answer'] == 'שרהנוי' and c['embed_fit'] == NOT_DICT_TIER_SENTINEL
+                   for c in out_restricted)
+        same_set_do = {c['answer'] for c in cands_do} == {c['answer'] for c in out_restricted}
+        print(f'  same answer set and count before/after (recall@N unchanged): '
+              f'{same_set_do and len(cands_do) == len(out_restricted)} (expected True)')
+        ok &= same_set_do and len(cands_do) == len(out_restricted)
+        print('--- dict_only: a candidate at priority 1 still gets scored by the real '
+              'embedding, not a flat/tied sentinel, so dictionary words are still '
+              'ranked AMONG THEMSELVES by meaning ---')
+        cands_two_dict = [
+            {'answer': 'שולחן', 'mechanism': 'anagram', 'fodder': None},
+            {'answer': 'שרה', 'mechanism': 'pattern', 'fodder': None},
+        ]
+        out_two_dict = rerank('מי שרה בבוקר', cands_two_dict, dict_only=True)
+        print(f'  first candidate: {out_two_dict[0]["answer"]!r} (expected שרה)')
+        ok &= out_two_dict[0]['answer'] == 'שרה'
+        ok &= out_two_dict[0]['embed_fit'] != NOT_DICT_TIER_SENTINEL
+    finally:
+        cand_mod.lex = orig_lex
+
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok
 
@@ -272,9 +373,13 @@ def main():
         for c in rerank(clue, cands):
             print(f'{c["embed_fit"]:.4f}\t{c["answer"]}')
     elif cmd == 'eval':
-        path, split = sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
-        res = evalrerank(path, split)
-        print(f"total clues: {res['total']}   recall_hit: {res['recall_hit']}")
+        rest = [a for a in sys.argv[2:] if a != '--dict-only']
+        dict_only = '--dict-only' in sys.argv[2:]
+        path = rest[0]
+        split = rest[1] if len(rest) > 1 else None
+        res = evalrerank(path, split, dict_only=dict_only)
+        print(f"total clues: {res['total']}   recall_hit: {res['recall_hit']}"
+              f"   dict_only={dict_only}")
         print(f"base_top1: {res['base_top1']}   rerank_top1: {res['rerank_top1']}")
         print(f"base_mrr: {res['base_mrr']:.3f}   rerank_mrr: {res['rerank_mrr']:.3f}")
         print(f"moved_up: {res['moved_up']}   moved_down: {res['moved_down']}   "

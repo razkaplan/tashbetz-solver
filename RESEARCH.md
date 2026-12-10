@@ -3989,3 +3989,60 @@ setting (a single very-hard Hebrew cryptic setter, ~1,450 own clues) more thorou
 the setting itself has been exhausted; further research passes should budget less effort
 unless a genuinely new query angle presents itself, and say so rather than re-running the
 same searches to fill the "research" step pro forma.
+
+## 2026-12-10
+
+Three targeted searches, deliberately angled at `embed_fit.py`'s own standing gap
+(queue item 9's own 2026-10-29 finding: raw AlephBERT mean-pooled cosine similarity
+regressed MRR by tracking surface/subword overlap rather than meaning) rather than a
+blind re-run of the standing general query.
+
+**"cryptic crossword solving LLM candidate generation definition fit reranking 2026"**
+surfaced the same standing family (2406.09043, 2506.04824, 2407.08824) plus **Darmok**
+(2611.13557, already logged 2026-12-08) — no new citation on the solving side.
+
+**"Hebrew sentence embedding model crossword wordplay semantic similarity 2026"** —
+this is the one genuinely new angle: a prior pass never checked whether a Hebrew model
+actually FINE-TUNED for sentence-level similarity (as opposed to `embed_fit.py`'s raw
+mean-pooled `biu-nlp/alephbert-base`, whose own docstring already names anisotropy —
+"a narrow cosine band regardless of relatedness" — as the likely cause of 2026-10-29's
+regression) would behave differently. Found and CHECKED DIRECTLY, not left as a hunch:
+`imvladikon/sentence-transformers-alephbert` (223k HF downloads, tagged
+`sentence-similarity`/`sentence-transformers`, trained per its model card on Hebrew
+sentence-pair similarity). Installed `sentence-transformers` and ran it on the EXACT
+two test cases this project already has numbers for: `embed_fit.py`'s own selftest pair
+(clue "מי שרה בבוקר" vs. candidates שרה/שולחן) and 2026-10-29's own regression example
+(clue "פוחזות אלו צורכות דוקא פחות יין" vs. gold יחפניות / the outranking real word
+חיפאיות). **Result: numerically IDENTICAL cosine scores to raw mean-pooled AlephBERT in
+both cases** (שרה/שולחן: 0.611/0.355, matching `embed_fit.py selftest`'s own printed
+values exactly; יחפניות/חיפאיות: 0.318/0.420, matching today's own `embed_fit.py score`
+output to 6 decimal places). This HF repo's `sentence-similarity` tag does not reflect
+a checkpoint that actually behaves differently from the base model on this project's
+own test cases — whether because it wraps the same weights with plain mean pooling
+under a different library name, or because its fine-tuning doesn't move these specific
+pairs, this run did not dig further to determine. **Transfer: checked and ruled out,
+not assumed** — this is NOT today's lever (switching embedding checkpoints is a second,
+unattributable change; today's lever, see the state table/log, is restricting
+`embed_fit.py`'s existing AlephBERT scoring to lex()-priority-1 candidates instead).
+Worth naming for whoever revisits embed_fit.py next: the sentence-transformers-tagged
+variant was a promising-sounding lead that turned out empirically identical here, so
+the next actual fix (if this is revisited) is not "swap in a sentence-similarity model"
+without first confirming a DIFFERENT model than this one behaves differently on these
+same two test pairs, not assuming a HF task tag implies a different number.
+
+**"Hebrew morphology nonconcatenative root pattern NLP 2026 new model dataset"** —
+surfaced SPLINTER (ACL 2025 Findings, tokenizer preprocessing for nonconcatenative
+languages) and a new February-2026 preprint (arXiv:2602.05648, Samo & Merlo, SIGTURK
+2026) comparing verbal-paradigm tokenization in Turkish/Hebrew. Both are about
+SUBWORD TOKENIZATION for training language models, not about this project's own
+character/lexicon-level candidate generation or morpheme lookup — judged non-
+transferable for the same reason every prior Hebrew-NLP pass here has found nothing
+actionable: this project's bottleneck is candidate generation and definition fit over
+a fixed, already-tokenized lexicon, not subword segmentation for a model this project
+does not train. **Transfer: none.**
+
+**Net: no new BUILDABLE citation for a candidate-generation or definition-fit lever,
+but one genuinely new, directly-tested finding (the sentence-transformers-AlephBERT
+dead end) that narrows the honest search space for whoever revisits `embed_fit.py` —
+worth more than the usual "nothing new" because it closes off a specific, plausible-
+looking lead rather than just failing to find one.**
