@@ -4046,3 +4046,54 @@ but one genuinely new, directly-tested finding (the sentence-transformers-AlephB
 dead end) that narrows the honest search space for whoever revisits `embed_fit.py` —
 worth more than the usual "nothing new" because it closes off a specific, plausible-
 looking lead rather than just failing to find one.**
+
+## 2026-12-11
+
+Two targeted searches, angled at today's lever (`embed_fit.py`'s anagram-vs-anagram
+residual, see DAILY.md) rather than a blind re-run of the standing general query.
+
+**"word frequency reranking disambiguate multiple valid anagram solutions crossword
+solver"** — mostly app-store listings for consumer anagram-solver apps, not useful.
+Two real leads: a Rust anagram crate (`cdx`) that offers a frequency-weighted scoring
+mode, but tuned to favor the RAREST chosen word (the opposite of what this project
+would want — a cryptic setter overwhelmingly intends the common reading); and
+Crossword Compiler's word-list "quality score," a hand-curated 0-100 rating, not a
+corpus frequency. The one real academic citation is **Dr.Fill (arXiv:1401.4597)**,
+already named in RESULTS.md's path A (global constraint optimization over ranked
+candidates) — its value-selection heuristics are the right place to look for
+candidate-disambiguation methodology, not a new citation. **Transfer: nothing new and
+buildable** — this project has no corpus-attested FREQUENCY signal to rerank by at
+all (hspell is a plain wordlist, no frequency field), so even a frequency-based
+tie-break would need a separate frequency corpus this project doesn't have; not
+attempted today.
+
+**"BERT sentence embedding anisotropy fix 2025 2026 contextual word similarity short
+phrases"** — no 2025/2026-dated paper surfaced (the search tool's own honest caveat:
+results topped out at 2023). But it surfaced an established toolbox this project had
+not yet logged, despite `embed_fit.py`'s own docstring naming anisotropy as a likely
+cause of its regression: **BERT-flow** and **BERT-whitening** (post-hoc transforms
+mapping embeddings to a more isotropic space, unsupervised, no fine-tuning needed);
+**PromptBERT** (ACL 2022) and **Ditto** (2023), both specifically motivated by mean-
+pooling degrading on SHORT inputs — Ditto's own stated premise is that averaging
+token embeddings "may not be effective for short sentences as it may exclude
+informative content," which is close to a restatement of what today's own
+`embed_fit.py` negative result just found empirically (stripping the clue's wordplay
+fodder changed what got pooled but not the outcome, suggesting the pooling mechanism
+itself, not the input text, is where the signal is lost); **SimCSE** (contrastive
+fine-tuning, reduces anisotropy as a side effect). None of these are Hebrew-specific
+or crossword-specific — this is the SAME caveat every embedding-related entry here has
+had to carry — but PromptBERT and BERT-whitening in particular are cheap, training-
+free, and directly testable against this project's own two standing test pairs (the
+שרה/שולחן selftest pair and the יחפניות/חיפאיות residual) the same way 2026-12-10's
+sentence-transformers-alephbert check was: no fine-tuning, no held-out data, pure
+inference-time transform. **Transfer: a genuinely new, concrete, cheap-to-test lead**
+for whoever revisits `embed_fit.py` next, now that today's own run falsified "strip
+the fodder" as the fix — not attempted today (a second embed_fit.py change in one run
+would violate the one-lever rule, especially right after this run's own hypothesis
+was cleanly killed).
+
+**Net: no new citation that changes candidate generation or definition-fit today, but
+one concrete, specific, previously-unlogged next step for `embed_fit.py` (try
+BERT-whitening or PromptBERT-style prompting before the mean-pool, not another text-
+selection fix) that is a direct consequence of today's own negative result, not a
+generic literature sweep.**

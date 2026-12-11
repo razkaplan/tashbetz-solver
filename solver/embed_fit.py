@@ -76,7 +76,7 @@ are missing rather than failing obscurely.
 CLI:
   python3 solver/embed_fit.py score "<clue text>" <candidate>
   python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ...
-  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only]
+  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder]
   python3 solver/embed_fit.py selftest
 """
 import sys, os, re, json
@@ -131,19 +131,89 @@ def embed(text):
     return vec
 
 
-def score(clue_text, candidate):
+def score(clue_text, candidate, fodder=None):
     """Cosine similarity between the clue's (credit-stripped) surface and one candidate
     word. Higher = more related in this model's training distribution. NOT calibrated
     against deffit.py's def_fit scale or any fixed threshold — only meaningful as a
     RANKING among candidates for the same clue, which is all rerank()/evalrerank() use
     it for. (BERT embeddings are known to sit in a narrow cosine band regardless of
     relatedness — "anisotropy" — so do not read an absolute value as "similar" vs.
-    "unrelated"; only the ORDER across candidates for one clue is meaningful here.)"""
+    "unrelated"; only the ORDER across candidates for one clue is meaningful here.)
+
+    fodder (2026-12-11): when given, score against residual_text(clue_text, fodder)
+    instead of the full clue — see that function and the module docstring's
+    ANAGRAM-VS-ANAGRAM section. None (the default) is the original, unrestricted
+    behavior, unchanged."""
     _, _, torch = _load()
     import torch.nn.functional as F
-    a = embed(strip_credit(clue_text))
+    text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
+    a = embed(text)
     b = embed(candidate)
     return F.cosine_similarity(a, b, dim=0).item()
+
+
+def fodder_span(clue_text, fodder):
+    """(start, end) character offset of `fodder` within joined_letters(clue_text), or
+    None if it cannot be located there. candidates.py's character-window mechanisms
+    (anagram/hidden/reversal/homophone/homophone_vowel) store `fodder` as exactly such
+    a substring, so this normally succeeds for them; a multi-part fodder like charade's
+    'w1+w2' or container's bracket notation contains characters joined_letters() never
+    has, so `.find` correctly returns -1 for those — this is deliberately not
+    mechanism-gated, just mechanism-agnostic string containment."""
+    if not fodder:
+        return None
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    joined = cand_mod.joined_letters(clue_text)
+    idx = joined.find(fodder)
+    if idx < 0:
+        return None
+    return idx, idx + len(fodder)
+
+
+def residual_text(clue_text, fodder):
+    """ANAGRAM-VS-ANAGRAM (2026-12-11): embed_fit's dict_only fix (2026-12-10) stopped a
+    noise STRING from outranking a real dictionary word, but left a residual failure
+    mode its own PR disclosed and did not attempt: two real dictionary words that are
+    BOTH anagrams of the identical fodder (candidates.py's anagram_lookup finds every
+    lexicon word matching a letter-multiset, and a 7-letter bag routinely matches more
+    than one real word). score()'s embedding is computed against the WHOLE clue,
+    including the anagram fodder's own words — which are letter-soup by construction,
+    not meaning, and dilute or distort the signal that should distinguish the two real
+    candidates by what the clue actually DEFINES.
+
+    This drops the clue's wordplay fodder from the text before embedding, on the
+    (testable) theory that the clue's remaining words carry more of its definition. It
+    is NOT a definition-span classifier — DAILY.md queue item 2 killed indicator-word-
+    density span detection in 2026-08-19, and this does not resurrect that approach.
+    Here the span is not inferred at all: a char-window mechanism's fodder is an exact,
+    already-known substring (fodder_span, above), so dropping it is purely mechanical
+    bookkeeping, not a guess about where the definition sits.
+
+    A clue word is dropped only when the fodder span covers it ENTIRELY. A window that
+    only grazes a word's edge (SOLVE_PROTOCOL.md's own worked example: 'משפר חיי' is
+    'משפר' plus 3 of 4 letters of 'חייו') leaves that word in the residual rather than
+    guessing which letters of it to keep — a stray whole word is a safer failure mode
+    than a mangled fragment. Falls back to the full (credit-stripped) clue when the
+    span can't be found or would consume every word of it."""
+    stripped = strip_credit(clue_text)
+    span = fodder_span(clue_text, fodder)
+    if span is None:
+        return stripped
+    start, end = span
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    words = cand_mod.words_of(clue_text)
+    kept = []
+    pos = 0
+    for w in words:
+        wstart, wend = pos, pos + len(w)
+        pos = wend
+        if start <= wstart and wend <= end:
+            continue
+        kept.append(w)
+    residual = ' '.join(kept)
+    return residual if residual else stripped
 
 
 # Below any cosine similarity AlephBERT actually produces in practice (selftest/prior
@@ -166,7 +236,7 @@ def _dict_priority_map():
         os.chdir(cwd)
 
 
-def rerank(clue_text, cands, dict_only=False):
+def rerank(clue_text, cands, dict_only=False, strip_fodder=False):
     """Stable-sorts candidate dicts (candidates.py's own shape, each with an 'answer'
     key) by embed_fit score, descending; ties preserve candidates.py's own
     mechanism-priority order. Returns NEW dicts (each carries an 'embed_fit' key);
@@ -175,14 +245,19 @@ def rerank(clue_text, cands, dict_only=False):
     dict_only (2026-12-10): when True, only a candidate at lex() priority 1 (plain
     hspell/hwdb dictionary) gets a real embedding score; every other candidate is
     pinned to NOT_DICT_TIER_SENTINEL, so it can be outranked by any dictionary word but
-    never outranks one through surface/subword overlap. See module docstring."""
+    never outranks one through surface/subword overlap. See module docstring.
+
+    strip_fodder (2026-12-11): when True, a scored candidate's own `fodder` (when
+    present and locatable) is dropped from the clue text before embedding — see
+    residual_text()'s docstring. Independent of dict_only; the two compose."""
     lexmap = _dict_priority_map() if dict_only else None
     scored = []
     for i, c in enumerate(cands):
         if dict_only and lexmap.get(c['answer']) != 1:
             s = NOT_DICT_TIER_SENTINEL
         else:
-            s = score(clue_text, c['answer'])
+            fodder = c.get('fodder') if strip_fodder else None
+            s = score(clue_text, c['answer'], fodder=fodder)
         scored.append((s, i, c))
     scored.sort(key=lambda x: (-x[0], x[1]))
     out = []
@@ -205,7 +280,7 @@ NON_RETRIEVAL_MECHANISMS = {
 # shaped. Conditional on recall@N (gold already in candidates.generate()'s pool) —
 # gold is used only to SCORE the outcome after generation, never to generate.
 # ---------------------------------------------------------------------------
-def evalrerank(dataset_path, split=None, max_n=25, dict_only=False):
+def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder=False):
     sys.path.insert(0, HERE)
     import candidates as cand_mod
 
@@ -228,7 +303,8 @@ def evalrerank(dataset_path, split=None, max_n=25, dict_only=False):
         if base_rank is None:
             continue
         recall_hit += 1
-        reranked = rerank(r['clue_text'], cands, dict_only=dict_only)
+        reranked = rerank(r['clue_text'], cands, dict_only=dict_only,
+                           strip_fodder=strip_fodder)
         re_rank = [c['answer'] for c in reranked].index(gold) + 1
         base_top1 += base_rank == 1
         rerank_top1 += re_rank == 1
@@ -355,6 +431,46 @@ def selftest():
     finally:
         cand_mod.lex = orig_lex
 
+    print("--- residual_text: drops only the words an anagram fodder span entirely "
+          "covers, mechanically not by guessing (2026-12-11, the anagram-vs-anagram "
+          "gap PR #146 disclosed and did not attempt) ---")
+    clue2d = 'פוחזות אלו צורכות דוקא פחות יין'
+    fodder2d = 'פחותיינ'  # the real fodder candidates.py finds for this real clue
+    span = fodder_span(clue2d, fodder2d)
+    print(f'  fodder_span: {span} (expected (19, 26), the last 7 of 26 letters)')
+    ok &= span == (19, 26)
+    residual = residual_text(clue2d, fodder2d)
+    print(f'  residual_text: {residual!r} (expected the clue minus its last two '
+          f'words, "פחות" and "יין")')
+    ok &= residual == 'פוחזות אלו צורכות דוקא'
+    print(f'  fodder not locatable in this clue falls back to the full '
+          f'(credit-stripped) clue: '
+          f'{residual_text(clue2d, "זזזזזזז") == strip_credit(clue2d)!r} '
+          f'(expected True)')
+    ok &= residual_text(clue2d, 'זזזזזזז') == strip_credit(clue2d)
+
+    print("--- rerank(strip_fodder=True): a locatable fodder changes what text a "
+          "candidate is scored against (not asserting WHICH way the ranking moves — "
+          "measured on real puzzles in DAILY.md, not assumed here); a candidate with "
+          "no fodder is scored identically either way ---")
+    cands_rc = [
+        {'answer': 'יחפניות', 'mechanism': 'anagram', 'fodder': fodder2d},
+        {'answer': 'חיפאיות', 'mechanism': 'anagram', 'fodder': fodder2d},
+    ]
+    out_plain = rerank(clue2d, cands_rc)
+    out_stripped = rerank(clue2d, cands_rc, strip_fodder=True)
+    s_plain = {c['answer']: c['embed_fit'] for c in out_plain}
+    s_stripped = {c['answer']: c['embed_fit'] for c in out_stripped}
+    print(f'  יחפניות: plain={s_plain["יחפניות"]:.3f}  stripped={s_stripped["יחפניות"]:.3f} '
+          f'(expected different)')
+    ok &= s_plain['יחפניות'] != s_stripped['יחפניות']
+    no_fodder = [{'answer': 'שולחן', 'mechanism': 'pattern', 'fodder': None}]
+    same_either_way = (rerank(clue2d, no_fodder)[0]['embed_fit']
+                       == rerank(clue2d, no_fodder, strip_fodder=True)[0]['embed_fit'])
+    print(f'  a candidate with no fodder: identical score plain vs strip_fodder=True: '
+          f'{same_either_way} (expected True)')
+    ok &= same_either_way
+
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok
 
@@ -373,13 +489,15 @@ def main():
         for c in rerank(clue, cands):
             print(f'{c["embed_fit"]:.4f}\t{c["answer"]}')
     elif cmd == 'eval':
-        rest = [a for a in sys.argv[2:] if a != '--dict-only']
+        flags = {'--dict-only', '--strip-fodder'}
+        rest = [a for a in sys.argv[2:] if a not in flags]
         dict_only = '--dict-only' in sys.argv[2:]
+        strip_fodder = '--strip-fodder' in sys.argv[2:]
         path = rest[0]
         split = rest[1] if len(rest) > 1 else None
-        res = evalrerank(path, split, dict_only=dict_only)
+        res = evalrerank(path, split, dict_only=dict_only, strip_fodder=strip_fodder)
         print(f"total clues: {res['total']}   recall_hit: {res['recall_hit']}"
-              f"   dict_only={dict_only}")
+              f"   dict_only={dict_only}   strip_fodder={strip_fodder}")
         print(f"base_top1: {res['base_top1']}   rerank_top1: {res['rerank_top1']}")
         print(f"base_mrr: {res['base_mrr']:.3f}   rerank_mrr: {res['rerank_mrr']:.3f}")
         print(f"moved_up: {res['moved_up']}   moved_down: {res['moved_down']}   "
