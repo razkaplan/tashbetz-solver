@@ -25,6 +25,8 @@ from collections import Counter, defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FIN = str.maketrans('ךםןףץ', 'כמנפצ')
+sys.path.insert(0, HERE)
+import heldout
 
 def norm(s):
     return re.sub(r'[^א-ת]', '', s or '').translate(FIN)
@@ -43,9 +45,17 @@ def held_out(clues_path=None, by_date_dir=None):
     exact same unconditional-corpus shape that made lexicon.py's old row-only block set a
     real leak, so a dev/eval puzzle with any untranscribed clue would, before this fix, let
     mine() mine a substitution pair directly out of that untranscribed slot's own crowd
-    explanation, unblocked."""
+    explanation, unblocked.
+
+    2026-12-05: the clues.jsonl scan below was itself the last line of defense — a puzzle
+    with no transcribed rows at all (every puzzle, right after a fresh bootstrap) was
+    invisible to it, so `explanations()`'s unconditional read of ALL 52 puzzles' crowd
+    text could feed `mine()` a dev/eval clue's own explanation with nothing blocking it.
+    `heldout.held_out_date_set()` now supplies the by-date-rank dev/eval set straight from
+    `by_date_dir`, independent of transcription; the clues.jsonl scan stays UNIONed in."""
     out = set()
-    dates = set()
+    bd = by_date_dir or os.path.join(ROOT, 'data/answers/by_date')
+    dates = set(heldout.held_out_date_set(bd))
     p = clues_path or os.path.join(ROOT, 'data/dataset/clues.jsonl')
     if os.path.exists(p):
         for line in open(p):
@@ -54,7 +64,6 @@ def held_out(clues_path=None, by_date_dir=None):
                 dates.add(r['puzzle_date'])
                 if r.get('answer_raw'):
                     out.add(norm(r['answer_raw']))
-    bd = by_date_dir or os.path.join(ROOT, 'data/answers/by_date')
     for d in dates:
         af = os.path.join(bd, f'{d}.json')
         if not os.path.exists(af):
@@ -150,6 +159,11 @@ def selftest():
                 {'clue_number': 1, 'direction': 'across', 'answer': 'שלום'},   # transcribed
                 {'clue_number': 2, 'direction': 'across', 'answer': 'ערב'},    # NOT transcribed — the gap this fix closes
             ]}, f, ensure_ascii=False)
+        # dev/eval-by-rank with ZERO clues.jsonl rows at all — the 2026-12-05 gap.
+        with open(os.path.join(by_date_dir, '2099-12-01.json'), 'w', encoding='utf-8') as f:
+            json.dump({'clues': [
+                {'clue_number': 1, 'direction': 'across', 'answer': 'גפרור'},
+            ]}, f, ensure_ascii=False)
 
         block = held_out(clues_p, by_date_dir)
         print('--- transcribed dev-puzzle answer is blocked (pre-existing behaviour) ---')
@@ -165,6 +179,11 @@ def selftest():
         print('--- train-split puzzle answer is NOT blocked ---')
         found = norm('תפוח') not in block
         print(f'  תפוח left unblocked: {found} (expected True)')
+        ok &= found
+
+        print('--- UNTRANSCRIBED dev/eval-by-rank puzzle is blocked with no clues.jsonl row (the 2026-12-05 fix) ---')
+        found = norm('גפרור') in block
+        print(f'  גפרור blocked purely by by_date filename rank: {found} (expected True)')
         ok &= found
 
         print('--- mine() actually excludes an explanation whose answer is held out ---')
