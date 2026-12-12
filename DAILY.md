@@ -21,9 +21,115 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **Definition-span locatable rate (new, offline, diagnostic)** | **25% (7/28)** have mechanically-locatable single-window wordplay; of those 29% (2/7) are interior, not edge; classifier agreement on edge cases **1/5** | not a target — this diagnostic KILLED the lever, see log |
 | **`solve_pass.py` LIVE blind trial — cumulative (3 trials)** | **40% precision (2/5 committed)**: 2026-08-16 was 1/2 on a partial 21/28-clue puzzle (2026-06-12); 2026-08-22 was **0/2**, 7.1% coverage, on a FULL 28/28-clue puzzle (2026-05-15); **2026-08-27 is 1/1 = 100% precision but 5.3% coverage (1/19), 0% suggestion hit-rate (0/10)**, on 2026-07-10 (19/28 clues) — FIRST trial run with `retrieval_candidates` live (wired 2026-08-25, never live-trialed since); it contributed ZERO candidates all puzzle (grepped the transcript for `(retrieval, fodder=` hits — none), matching today's own offline recall@N finding on this same puzzle (0/19 with or without retrieval); the one correct commit came from `wiki.py` culture-fact lookup, not from any candidate generator | n=5 — still small; retrieval's live debut is a null result on this puzzle, not a regression, but not the coverage lift the queue hoped for either; see log |
 | **Candidate recall@N with `culture_category_candidates` added (new, offline, definition-driven)** | **0% (0/28)**, on 2026-06-19 — mechanism fired on only 1/28 clues (avg candidates/clue 10.5 → 11.4); its one firing (339 raw candidates, an "author" category hit) matched 0 gold | not yet a target — small-n diagnostic, see log |
+| **Candidate recall@N with `substitution_chain_candidates` added (new, offline, multi-part charade, queue item 1(b))** | **3.6% (1/28) unchanged on 2026-05-29** — the new mechanism fired **0 raw candidates all puzzle** (vs. the existing 2-word `substitution_candidates`' 4 raw candidates on the same puzzle); mechanically explained, not a bug: this session's bootstrap-only substitution table has only 525 distinct keys (vs. the committed table's ~2,220 head words, built from a secondary corpus bootstrap.sh cannot fetch), and this puzzle's clues never have 3 CONSECUTIVE words that each carry a mined substitute (checked directly: only one clue, 8 across, has 2 adjacent words with subs — already `substitution_candidates`' turf) | not yet a target — n=1 puzzle, corpus-starved null result, see log |
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
-Last lever added (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
+Last lever added (2026-12-12): **first solver-track run since 2026-08-30** (the log jumps
+straight to an unrelated site/SEO/nativ track in between; see the 2026-08-31 onward Log
+entries). Bootstrap succeeded FULLY: `./bootstrap.sh --dev-only` recovered 52/52 puzzles,
+1,457 clues, 0 empty answers at 14across (no bot-wall today, unlike the hard walls of
+2026-08-19/08-26/08-27/08-28/08-30) — hspell lexicon 129,574 words, culture entities
+rebuilt, 4 puzzle images fetched, substitution dictionary mined from the fresh 52-puzzle
+corpus alone (2,575 explanations, 671 pairs, 525 distinct head words — this session's own
+bootstrap-only rebuild, smaller than the committed table per bootstrap's own documented
+warning; confirmed the regression and reverted `solver/lex/substitutions.json` with `git
+checkout` before committing anything, per that warning).
+
+Transcribed 2026-05-29 (the project's own canonical dev puzzle) independently from
+`data/images/2026-05-28.jpg`, cropping and upscaling each clue-text region to read it
+cleanly rather than relying on the thumbnail-resolution render. Gold answers came directly
+from real 14across data this run (`data/answers/by_date/2026-05-29.json`), not the
+image-fallback technique, since bootstrap's 14across step succeeded cleanly. All 28
+enumeration sums validated against the grid-derived answer length from that real data:
+**0/28 mismatches** (`python3 solver/build_dataset.py` → "28 rows across 1 puzzles; len
+mismatches: 0; missing answers: 0") — including correctly tracking across clue 13's text
+wrapping from the right-hand "אופקי:" column block into the start of the main clue-text
+column (the same across-column-wrap pattern 2026-08-30's log describes for a different
+puzzle/date), and clue 5/22 down's "(מ)" spelling-flag marker (not part of the letter
+count, kept as printed, excluded from the enum sum the same way "(עפ"י ...)" contributor
+credits already are).
+
+Research followed the scheduled task's own stated priority order (candidate generation,
+then Hebrew NLP/morphology, then the queue's next step) — see RESEARCH.md for the full
+trail. Seventh-plus consecutive literature pass with nothing new and buildable: the one
+partially-new finding (an Elasticsearch plugin exposing DictaBERT's prefix-segmenter,
+`dicta-il/dictabert-seg`, via in-process ONNX Runtime) was checked for feasibility, not
+just cited — this environment has neither `torch` nor `transformers` installed, and a
+multi-hundred-MB BERT model is a materially heavier dependency than anything else in
+`solver/` (plain Python, no frameworks) or than bootstrap.sh's "~2 minutes, no shipped
+corpus" reconstructibility claim can absorb. Filed as a real but wrong-sized resource for
+a one-day lever, not built today.
+
+IMPLEMENTED (queue item 1(b)'s own flagged next step, open since 2026-08-20): added
+`solver/candidates.py:substitution_chain_candidates` — the existing `substitution_candidates`
+only chains 1 word or exactly 2 ADJACENT words' mined substitutes to the full answer
+length; this generalizes it to a bounded search over 3+ adjacent words (a multi-part
+charade), breaking the run the moment a word has no mined substitute at all (a gap ends
+the charade) and pruning any partial concatenation once it exceeds the target length, so
+the search stays small per clue even though a word can carry several substitutes. Emits
+only 3+-segment hits so it never double-counts what `substitution_candidates` already
+covers. Wired into `generate()`/`recall_eval()`/the CLI behind a `use_subchain` toggle
+(default True, `--no-subchain` to ablate), mirroring the existing `use_culture`/
+`use_retrieval` pattern. New `selftest` checks (synthetic fixtures only, same discipline
+as every other mechanism in this file): a 3-word chain hit, confirmation a 2-word-only
+case is NOT re-emitted here, and confirmation a gap in the run correctly stops the chain
+rather than skipping over it. All checks pass (`python3 solver/candidates.py selftest`:
+ALL PASSED).
+
+MEASURED, controlled before/after (`python3 solver/candidates.py recall
+data/dataset/clues.jsonl eval [--no-culture --no-retrieval] [--no-subchain]`) on today's
+2026-05-29 transcription: mechanical-only baseline **3.6% (1/28)**, unchanged with
+`substitution_chain_candidates` added (**still 3.6%, 1/28**); full defaults
+(culture+retrieval+subchain) also unchanged at 3.6% with or without the new mechanism.
+Dug into WHY rather than stopping at the flat number: `substitution_chain_candidates`
+fired **0 raw candidates across all 28 clues** (confirmed by calling it directly, not
+inferred from the recall number alone), versus the existing 2-word `substitution_candidates`
+firing 4 raw candidates (0 matching gold) on the same puzzle. Checked the adjacency
+structure directly: only ONE clue in this puzzle (8 across, "רד רב") has even 2
+CONSECUTIVE words that both carry a mined substitute, and that pair is already
+`substitution_candidates`' turf, not 3+. **This is a mechanically-explained, corpus-starved
+null result, not a bug**: this session's substitution table has only 525 distinct head
+words (bootstrap-only, from the 52-puzzle corpus — bootstrap.sh's own step 4 warning says
+the committed table's ~2,220 head words were built from a larger secondary corpus
+bootstrap.sh cannot fetch), so a 3-in-a-row adjacency is rare to nonexistent on any one
+puzzle at this table size. The mechanism demonstrably WORKS (selftest proves it fires
+correctly on synthetic 3-word chains) — it simply had nothing to chain on today's one
+measured puzzle, at today's corpus size.
+
+AUDITED (mandatory gate). `lexicon.held_out_answers()` and `substitutions.held_out()` both
+confirmed (computed, not assumed) to block all 28 of this puzzle's own gold answers —
+`gold_norm - blocked` empty for both. No forbidden reads: 14across was used only via
+bootstrap's own sanctioned scrape step; clue text came from the public CDN image; no
+answers/solution site was queried for wordplay. No implausible jump to explain: 3.6% stayed
+3.6% exactly, the flattest possible result, the opposite of something needing an
+implausibility check. `solver/lex/substitutions.json`'s regressed bootstrap-only rebuild
+was reverted via `git checkout` before any commit, per bootstrap.sh's own warning not to
+blindly keep it.
+
+HONEST READ: a clean, fully-explained negative result on n=1 puzzle. It does not kill the
+lever — the mechanism is correctly built and the gap it targets (DAILY.md 2026-08-20:
+"the mined substitution table needs to cover multi-part charades") is real in principle —
+but it also cannot be credited with anything today, because the one thing that would let
+it fire (a bigger substitution table, of the kind `crawl_defs.py`/the secondary-corpus
+scrape would provide, neither of which this run attempted) wasn't built today. The honest
+next step, if this lever is revisited, is measuring it against a grown substitution table
+or a second puzzle, not assuming today's single corpus-starved null result settles it
+either way.
+
+NOT DONE, honestly: did not crawl `private_defs`/grow the retrieval or substitution corpus
+beyond what bootstrap.sh itself produces (today's one-lever budget went to building and
+measuring `substitution_chain_candidates`, not corpus growth — conflating the two would
+make neither attributable); did not re-measure any other dev puzzle (2026-06-26/2026-07-10
+etc. — this run transcribed exactly one, per the scheduled task's own "at least one"
+floor); did not run a live `solve_pass.py` blind trial (this lever is a candidate-generation
+offline diagnostic, same class of measurement most prior levers in this family used; a
+live trial is a separate, larger undertaking the queue already tracks separately); did not
+pursue the DictaBERT-seg prefix-segmenter despite confirming it is real and fetchable — the
+dependency weight (torch+transformers+a BERT model) was judged disproportionate to one
+lever, not revisited further; did not merge or otherwise act on any open PR (none were open
+at the start of this run, see repo state).
+
+Previous lever (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
 `retrieval_candidates` on 2026-06-26 — the puzzle 2026-08-28/08-29 both flagged as still
 needing a bigger corpus and no run had finished re-transcribing — this time FULLY (28/28
 clues, not the 18/28 partial 2026-08-26 left) and against a corpus grown far past any
@@ -451,7 +557,14 @@ propagated), `blank`. Score with `python3 evals/run_eval.py <file>`.
    PLAYBOOK.md diagnosis (setter leans on these devices) may still be right even though
    this implementation of them didn't capture it — candidate: the mined substitution
    table needs to cover multi-part charades (3+ segments), not just 1-2 word coverage of
-   the FULL answer length, which is what today's version required. A separate, earlier
+   the FULL answer length, which is what today's version required.
+   **2026-12-12: BUILT** (`substitution_chain_candidates`, see state table and log) —
+   measured a corpus-starved null result (0 raw candidates fired on 2026-05-29, recall
+   unchanged at 3.6%), mechanically explained by this session's bootstrap-only
+   substitution table (525 head words) never having 3 consecutive clue words that each
+   carry a mined substitute. The mechanism itself works (selftest proves it on synthetic
+   data); next step if revisited is a grown substitution corpus or a second puzzle, not a
+   redesign. A separate, earlier
    attempt at this same lever (2026-08-17, see log) measured the same negative result on
    a THIRD dev puzzle (2026-04-03, 4.0% recall unchanged) with an independently-written
    version of these two mechanisms — two different implementations, two different
@@ -2427,3 +2540,68 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   "כולם חפצים מהבית" theme (an אוטובוס was due to appear on 09-08).
   Gates: ui_smoke 9/9 pages at both widths, topicgen_eval 52/52 boards,
   url_guard clean (6,071 URLs, none dropped), nativ regression 22/22.
+
+- 2026-12-12: **solver-track run, first since 2026-08-30** (the log's intervening entries,
+  2026-08-31 through 2026-09-07, are the separate site/SEO/nativ track, not this one).
+  Bootstrap succeeded fully (`./bootstrap.sh --dev-only`): 52/52 puzzles, 1,457 clues, 0
+  empty answers at 14across, hspell lexicon 129,574 words, 4 puzzle images fetched.
+  `solver/lex/substitutions.json`'s bootstrap-only rebuild (525 head words, strictly
+  smaller than the committed 2,220-head-word table per bootstrap's own documented
+  warning) was reverted with `git checkout` before committing anything.
+
+  Transcribed 2026-05-29 independently from `data/images/2026-05-28.jpg` (cropped and
+  upscaled per clue-text region for legibility), gold answers from real
+  `data/answers/by_date/2026-05-29.json` data (14across worked cleanly this run). All 28
+  enum sums validated against the grid-derived answer length: 0/28 mismatches
+  (`solver/build_dataset.py`), including correctly tracking clue 13 across's text
+  wrapping from the right-hand "אופקי:" column into the main clue-text column, and the
+  "(מ)" spelling-flag marker on clues 5/22 down (excluded from the enum sum, same
+  treatment as "(עפ"י ...)" contributor credits).
+
+  Research (RESEARCH.md has the full trail): seventh-plus consecutive literature pass
+  with nothing new and buildable on candidate generation, definition-span/fit, or Hebrew
+  morphology. One partially-new finding — an Elasticsearch blog post exposing
+  `dicta-il/dictabert-seg` (already logged since 2026-08-06/08-27) via an in-process ONNX
+  runtime — was checked for feasibility directly (neither `torch` nor `transformers` is
+  installed in this environment) and judged too heavy a dependency for one lever, not a
+  false lead.
+
+  IMPLEMENTED queue item 1(b)'s own flagged next step (open since 2026-08-20):
+  `solver/candidates.py:substitution_chain_candidates`, generalizing the existing 1-2
+  word `substitution_candidates` device to a bounded search over 3+ ADJACENT clue words
+  (a multi-part charade), with a `use_subchain` toggle in `generate()`/`recall_eval()`/the
+  CLI (`--no-subchain`) mirroring the existing `use_culture`/`use_retrieval` pattern.
+  Three new synthetic-fixture `selftest` checks (3-word chain hit; a 2-word-only case
+  correctly NOT re-emitted; a gap in the run correctly stops the chain). All pass.
+
+  MEASURED, controlled before/after (`python3 solver/candidates.py recall
+  data/dataset/clues.jsonl eval [--no-culture --no-retrieval] [--no-subchain]`):
+  **3.6% (1/28), unchanged** with or without `substitution_chain_candidates`, in both the
+  mechanical-only and full-defaults configurations. Dug into why rather than stopping at
+  the flat number: the new mechanism fired **0 raw candidates across all 28 clues**
+  (confirmed by calling it directly) versus the existing 2-word mechanism's 4 raw
+  candidates (0 gold matches either way) on the same puzzle. Checked the adjacency
+  structure directly: only one clue (8 across, "רד רב") has even 2 consecutive
+  substitution-bearing words, already the 2-word mechanism's turf — no clue has 3 in a
+  row at this session's 525-head-word table size. **A clean, mechanically-explained
+  corpus-starved null result, not a bug**: the mechanism is proven correct on synthetic
+  data (selftest) but had nothing to chain on at today's corpus size.
+
+  AUDITED: `lexicon.held_out_answers()` and `substitutions.held_out()` both confirmed to
+  block all 28 of this puzzle's own gold answers (`gold_norm - blocked` empty for both).
+  No forbidden reads: 14across only via bootstrap's own sanctioned step, clue text from
+  the public CDN image, no answers/solution site consulted for wordplay. No implausible
+  jump to explain: 3.6% stayed exactly 3.6%.
+
+  HONEST READ: the mechanism is correctly built and the gap it targets is real, but it
+  earns no credit today — it never fired, for a corpus-size reason outside this lever's
+  scope to fix. Revisit only against a grown substitution table or a second puzzle, not
+  on the strength of today's single null result either way.
+
+  NOT DONE, honestly: did not grow the substitution/retrieval corpus (today's budget went
+  to building and measuring one new mechanism, not corpus growth — conflating the two
+  would make neither attributable); did not re-measure any other dev puzzle; did not run
+  a live `solve_pass.py` blind trial (this is an offline candidate-generation diagnostic,
+  same class as most of this mechanism family's prior measurements); did not pursue
+  DictaBERT-seg despite confirming it is real and fetchable (dependency weight judged
+  disproportionate); no PR was open at the start of this run.

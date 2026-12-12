@@ -4,6 +4,65 @@ One entry per run: what was found, one-line summary, and an honest judgement of 
 it transfers to a Hebrew cryptic solver with an 8k-clue corpus. Default skepticism: most
 crossword-AI work targets non-cryptic (American-style) puzzles and does not transfer.
 
+## 2026-12-12
+
+First solver-track run since 2026-08-30 (the log jumps straight to an unrelated
+site/SEO/nativ track in between — see DAILY.md). Bootstrap succeeded FULLY this run:
+52/52 puzzles, 1,457 clues, 0 empty answers at 14across (no bot-wall today). Research
+followed the scheduled task's own stated order: candidate generation (diverse candidates
+by mechanism / by definition-span hypothesis) first, then Hebrew NLP/morphology, before
+falling back to the queue's own next concrete step.
+
+**"cryptic crossword clue solving LLM candidate generation 2026" (general search).**
+Surfaced only the same paper family logged repeatedly since 2026-08-06 (2506.04824 ICML
+2025 "A Reasoning-Based Approach to Cryptic Crossword Clue Solving", 2406.09043, 2412.09012,
+2407.08824, 2403.12094, 2104.08620). No 2026-dated paper found despite 3.5 months having
+passed since this log's last entry. **Transfer: none new** — this is now the seventh-plus
+consecutive research pass finding nothing beyond what is already logged here; the field has
+not produced a new diverse-candidate-generation or definition-span technique in this
+project's entire tracked history.
+
+**"definition span detection cryptic crossword clue parsing arxiv 2026" (item 9 / struck
+item 2's own gap, re-checked once more).** Surfaced the same Rozner/Potts/Mahowald
+"Decrypting Cryptic Crosswords" (2104.08620) and Andrews & Witteveen pair already logged.
+**Transfer: none new** — re-confirms, not reopens, the 2026-08-19 defspan finding (do not
+re-attempt classification on the same indicator-density signal).
+
+**"Hebrew morphology NLP root pattern analyzer 2026 new tool" / "DictaBERT Hebrew
+morphological segmentation pip install prefix".** Surfaced one detail not previously spelled
+out this precisely in this log, though the underlying model (`dicta-il/dictabert-seg`) was
+already logged repeatedly since 2026-08-06/08-27: an Elastic blog post describing an
+in-process Elasticsearch plugin that runs DictaBERT's segmenter via ONNX Runtime
+(INT8-quantized), splitting a word into its proclitic prefixes (ב/ל/מ/ש/ה/ו/כ) and stem —
+exactly PLAN_V2.md item F's flagged gap (`homographs.py`/`candidates.py` don't
+systematically strip proclitic prefixes via a real morphological analyzer, only the
+hand-written fixed-prefix-list heuristic `candidates.py`'s own `_destem()` already uses).
+**Checked feasibility directly rather than assumed**: this environment has neither `torch`
+nor `transformers` installed (`pip show` confirms), and pulling in a ~400M-parameter BERT
+model plus its runtime for one prefix-segmentation utility is a materially different kind
+of dependency than anything else in `solver/` (CLAUDE.md's `solver/SOLVE_PROTOCOL.md` house
+style is plain Python, no frameworks; bootstrap.sh's own "~2 minutes, no corpus shipped"
+reconstructibility claim would not survive a multi-hundred-MB model download either).
+**Transfer: real resource, wrong-sized for a one-day lever** — matches the standing
+judgement (PLAN_V2.md item F: "not attempted, flagged for later... Effort: low" was written
+assuming a lighter integration than what actually exists; revise that estimate to
+medium-high once the real dependency weight is accounted for). Not built today.
+
+**Conclusion for today's lever.** Seventh-plus consecutive pass with nothing new and
+buildable on candidate generation, definition-span/fit, or Hebrew morphology (the one
+partially-new finding, DictaBERT-seg's deployability, turns out to still be too heavy for
+one lever once actually checked, not a false lead but not actionable today either). Per
+the standing diagnosis and the queue's own flagged next step under item 1(b) (2026-08-20:
+"the mined substitution table needs to cover multi-part charades (3+ segments), not just
+1-2 word coverage of the FULL answer length"), today's lever is that still-open internal
+gap: `solver/candidates.py` gained `substitution_chain_candidates`, extending the existing
+1-2 word `substitution_candidates` device to a bounded search over 3+ ADJACENT clue words.
+This is not a literature-driven lever — it is the best-evidenced use of today's one-lever
+budget given what did and did not turn up above, same reasoning as several prior runs
+(2026-08-25, 2026-08-28) that defaulted to a queue-internal gap after an unproductive
+research pass. See DAILY.md for the measurement (a clean, mechanically-explained null
+result on today's one dev puzzle, not a bug) and the audit.
+
 ## 2026-08-30
 
 Bootstrap hit the same hard 14across wall as 2026-08-19/08-26/08-27/08-28 (4 consecutive
