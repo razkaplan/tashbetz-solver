@@ -20,6 +20,12 @@ This module does exactly that, per clue, with no LLM involved:
                           cover the FULL answer length. Rebuilt in-memory with held-out
                           clues excluded (see sub_fwd()) rather than trusting the
                           committed lex/substitutions.json, which predates that exclusion.
+  - substitution_chain_candidates: the same device chained across 3+ ADJACENT clue words
+                          (a multi-part charade), not just the 1-2 word coverage above —
+                          queue item 1(b)'s own flagged next step (DAILY.md, 2026-08-20):
+                          "the mined substitution table needs to cover multi-part charades
+                          (3+ segments), not just 1-2 word coverage of the FULL answer
+                          length." Never attempted before today.
   - homograph_candidates: the setter's signature device — a clue word already has another
                           sense (lex/ambiguities.json) that matches the enum length, so it
                           IS the answer undisguised. Cannot invent an answer that isn't
@@ -227,6 +233,56 @@ def substitution_candidates(clue_text, target_len, table=None):
                 if len(joined) == target_len and joined in words:
                     out.append({'answer': joined, 'mechanism': 'substitution',
                                 'fodder': f'{ws[i]}+{ws[i + 1]}'})
+    return out
+
+
+def substitution_chain_candidates(clue_text, target_len, table=None, max_words=4):
+    """Multi-part charade: a RUN of 3 or more ADJACENT clue words, each substituted for a
+    mined fragment (same table as substitution_candidates), concatenated in clue order to
+    the full answer length. substitution_candidates above already covers 1-word and
+    2-word coverage; this is deliberately the untried extension the lever queue named
+    (DAILY.md 2026-08-20: "the mined substitution table needs to cover multi-part
+    charades (3+ segments)") rather than a duplicate of it, so it only emits a candidate
+    once at least 3 words have contributed (2-word hits are left to substitution_candidates,
+    avoiding double-counting the same answer under two mechanism names).
+
+    Why bounded search instead of combinatorial explosion: a run breaks the moment a word
+    has NO mined substitute at all (a gap means it isn't a contiguous charade), and every
+    partial concatenation longer than target_len is dropped immediately — since mined
+    substitutes are almost always 1-3 letters and target_len is a handful of letters, the
+    surviving partial set per clue stays small even though a word can carry several
+    substitutes. `max_words` is a hard cap on run length, independent of that pruning, so a
+    pathological clue (every word has substitutes) still cannot blow up the search.
+    `table` is injectable (tests / callers), same discipline as substitution_candidates."""
+    fwd = table if table is not None else sub_fwd()
+    words_lex = lex()
+    ws = words_of(clue_text)
+    subs_of = lambda w: [b for b, n in fwd.get(norm(w), [])]
+    out = []
+    n = len(ws)
+    for start in range(n):
+        partials = [('', [])]
+        for offset in range(max_words):
+            idx = start + offset
+            if idx >= n:
+                break
+            subs = subs_of(ws[idx])
+            if not subs:
+                break  # a gap in the run ends the charade here
+            new_partials = []
+            for cur, fodder in partials:
+                for b in subs:
+                    cand = cur + b
+                    if len(cand) <= target_len:
+                        new_partials.append((cand, fodder + [ws[idx]]))
+            if not new_partials:
+                break
+            partials = new_partials
+            if offset >= 2:  # 3rd word included => 3+ segments, not substitution_candidates' turf
+                for cand, fodder in partials:
+                    if len(cand) == target_len and cand in words_lex:
+                        out.append({'answer': cand, 'mechanism': 'substitution_chain',
+                                    'fodder': '+'.join(fodder)})
     return out
 
 
@@ -459,7 +515,8 @@ def split_candidates(cands, enum):
     return out
 
 
-def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retrieval=True):
+def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retrieval=True,
+             use_subchain=True):
     """Diverse candidates for one clue. Never consults the answer.
 
     Mechanism order here is a PRIORITY order, not just an accumulation order: dedup +
@@ -484,6 +541,8 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
     cands = []
     cands += homograph_candidates(clue_text, target_len)
     cands += substitution_candidates(clue_text, target_len)
+    if use_subchain:
+        cands += substitution_chain_candidates(clue_text, target_len)
     if use_culture:
         cands += culture_category_candidates(clue_text, target_len)
     if use_retrieval:
@@ -511,7 +570,8 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
 # isolation, BEFORE it is wired into a live solve+proof loop (which is a
 # separate integration step, not done by this lever).
 # ---------------------------------------------------------------------------
-def recall_eval(dataset_path, split=None, max_n=25, use_culture=True, use_retrieval=True):
+def recall_eval(dataset_path, split=None, max_n=25, use_culture=True, use_retrieval=True,
+                 use_subchain=True):
     total = 0
     hit = 0
     by_mech = Counter()
@@ -525,7 +585,7 @@ def recall_eval(dataset_path, split=None, max_n=25, use_culture=True, use_retrie
             continue
         total += 1
         cands = generate(r['clue_text'], r['enum'], max_n=max_n, use_culture=use_culture,
-                          use_retrieval=use_retrieval)
+                          use_retrieval=use_retrieval, use_subchain=use_subchain)
         sizes.append(len(cands))
         gold = norm(r['answer_raw'])
         found = [c for c in cands if c['answer'] == gold]
@@ -599,6 +659,27 @@ def selftest():
     print(f'  found שלום as של+ום from two adjacent words: {found} (expected True)')
     ok &= found
 
+    print('--- substitution_chain device: 3 ADJACENT words\' substitutes concatenate ---')
+    sub_table3 = {norm('אחד'): [(norm('ש'), 1)], norm('שני'): [(norm('לו'), 1)],
+                  norm('שלישי'): [(norm('ם'), 1)]}
+    hits = substitution_chain_candidates('אחד שני שלישי משהו', 4, table=sub_table3)
+    found = any(h['answer'] == norm('שלום') for h in hits)
+    print(f'  found שלום as ש+לו+ם from three adjacent words: {found} (expected True)')
+    ok &= found
+    print('--- substitution_chain device: a 2-word-only hit is NOT re-emitted here '
+          '(stays substitution_candidates\' turf) ---')
+    sub_table2b = {norm('טוב'): [(norm('של'), 1)], norm('מאוד'): [(norm('ום'), 1)]}
+    hits2 = substitution_chain_candidates('טוב מאוד היום', 4, table=sub_table2b)
+    print(f'  no 3+ segment candidate (nothing to chain past 2 words): {hits2 == []} '
+          f'(expected True)')
+    ok &= hits2 == []
+    print('--- substitution_chain device: a gap in the run (a word with no substitute) '
+          'stops the charade rather than skipping it ---')
+    sub_table_gap = {norm('אחד'): [(norm('ש'), 1)], norm('שני'): [(norm('לו'), 1)],
+                      norm('רביעי'): [(norm('ם'), 1)]}
+    hits_gap = substitution_chain_candidates('אחד שני שלישי רביעי', 4, table=sub_table_gap)
+    print(f'  no candidate across the gap at "שלישי": {hits_gap == []} (expected True)')
+    ok &= hits_gap == []
     print('--- homograph device: a clue word, de-prefixed, already IS the answer ---')
     # שרה is the canonical example (PLAYBOOK.md/SOLVE_PROTOCOL.md): she sings / a female
     # minister / the name Sarah. Here it appears with a ו- prefix glued on ('ושרה'); the
@@ -681,14 +762,17 @@ def main():
         rest = sys.argv[2:]
         use_culture = '--no-culture' not in rest
         use_retrieval = '--no-retrieval' not in rest
-        rest = [a for a in rest if a not in ('--no-culture', '--no-retrieval')]
+        use_subchain = '--no-subchain' not in rest
+        rest = [a for a in rest if a not in ('--no-culture', '--no-retrieval', '--no-subchain')]
         path = rest[0] if len(rest) > 0 else 'data/dataset/clues.jsonl'
         split = rest[1] if len(rest) > 1 else None
         os.chdir(ROOT)
-        res = recall_eval(path, split, use_culture=use_culture, use_retrieval=use_retrieval)
+        res = recall_eval(path, split, use_culture=use_culture, use_retrieval=use_retrieval,
+                           use_subchain=use_subchain)
         print(f"recall@N: {res['hit']}/{res['total']} = {res['recall']:.1%}  "
               f"(avg {res['avg_candidates']:.1f} candidates/clue, "
-              f"use_culture={use_culture}, use_retrieval={use_retrieval})")
+              f"use_culture={use_culture}, use_retrieval={use_retrieval}, "
+              f"use_subchain={use_subchain})")
         print('hits by mechanism:', res['by_mechanism'])
         if res['misses']:
             print(f"\n{len(res['misses'])} misses (clue_number, direction, gold):")
