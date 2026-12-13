@@ -60,6 +60,96 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
+Last lever added (2026-12-13): **not a new mechanism — a direct consolidation of the
+three stray branches that had drifted off the daily chain since the last
+consolidation (PR #133, 2026-11-27), closing part of the same compounding-PR-backlog
+problem this file has flagged repeatedly (see the PROCESS ALERT immediately below).**
+`list_pull_requests` at the start of this run found **101 open, unmerged PRs
+(#38-#148)**, dated 2026-08-31 through 2026-12-12 — up from PR #121's own "72+
+days/70+ open PRs (#38-#120)" count on 2026-11-14, confirming the backlog is still
+growing, not shrinking, four weeks later. Branched from the TIP of the real daily
+chain (`daily/2026-12-11-work`, PR #147) rather than from stale `main`, and found
+that three recent PRs (#139 `claude/retrieval-end-candidates-1203`, #143
+`claude/defspan-retrieval-1796646643`, #148
+`claude/candidate-gen-subchain-1797078144`) were NOT part of that chain at all —
+each had branched directly from `main` independently, the exact failure mode #115
+first diagnosed ("each day's agent branches off main, not off yesterday's PR").
+Cherry-picked all three onto the chain's tip and resolved every conflict by hand
+(not by taking one side blindly): **all three turned out to be near-total
+DUPLICATES of functionality the daily chain already had** — #139's
+`retrieval_end_candidates()` and #143's own redefinition of
+`defspan_retrieval_candidates()` both independently re-wired the identical
+`retrieve_defs.end_candidates()` call the chain's own `defspan_retrieval_candidates()`
+(itself already live since before 2026-12-08) already performs; #148's
+`substitution_chain_candidates()` (3+-word substitution charades) independently
+re-implemented exactly what `substitution_candidates(use_3part=True, use_4part=True)`
+has done since 2026-09-07/2026-10-10. Verified this claim mechanically, not by
+assertion: `substitution_candidates`' own selftest already exercises the identical
+3-word and 4-word adjacent-chain shapes #148 rebuilt from scratch. Kept the chain's
+existing (richer, already-wired, already-selftested) versions and discarded the
+duplicate code entirely (functions, docstring bullets, `generate()`/`recall_eval()`
+wiring, CLI flags, selftests) rather than ship two mechanisms doing the same thing
+under different names — net diff for two of the three cherry-picks was a pure
+deletion (one landed as an empty, disclosed consolidation-note commit). One genuine,
+non-duplicate fix WAS carried over from #139: `retrieve_defs.end_candidates()` had a
+real bug upstream in the daily chain (it windowed the clue's raw text, including any
+`(עפ"י <contributor>)` credit tag, so a credited clue's end-span query was
+disproportionately the SUBMITTER'S NAME instead of clue content) that #139 had
+already fixed; merged that fix in, so `defspan_retrieval_candidates()` now benefits
+from it automatically. **The deeper finding, worth stating plainly: the same
+candidate-generation mechanisms have now been independently reinvented from scratch
+roughly ten or more separate times across this backlog** (container/insertion device
+alone: PRs #42, #46, #55/#56, #57, #67, #72, #77, #79, #87, #92, #104, #107, #110,
+#111, #124, #125, #126; defspan/end-anchored retrieval: at least #41, #97, #100,
+#139, #143, plus the chain's own build; 3-4-word substitution chains: #83, #98, #99,
+#106, #148) because no day's agent can see another day's unmerged work unless it is
+EXPLICITLY fetched and diffed branch-by-branch, which only the periodic
+consolidation runs do and which this run's own evidence shows those runs do not
+reliably catch either (none of today's three stray branches were caught by the
+2026-11-27 consolidation, since they postdate it). MEASURED (executed, not assumed)
+that the consolidation introduced no regression: transcribed 21/28 clues of the
+canonical dev puzzle (2026-05-29) fresh from `data/images/2026-05-28.jpg` (the
+standard across-1-13 column gap honestly excluded the other 7), validated all 21
+enum sums against this run's own freshly-bootstrapped real `14across` gold answer
+lengths (0 mismatches, `build_dataset.py`'s own mechanical check) — bootstrap's
+14across scrape succeeded fully this run (52/52 puzzles, 0 bot-wall), so gold came
+from the sanctioned scrape, not an image-fallback reconstruction. `candidates.py
+recall data/dataset/clues.jsonl dev`: **4.8% (1/21), mechanical-only and
+full-defaults identical**, the single hit the same long-standing 2D `יחפניות`
+anagram this exact puzzle has reproduced in essentially every measurement since
+2026-08-06 — proportionally identical to the historical 28-clue baseline (3.6%,
+1/28), confirming the consolidation changed nothing observable about candidate
+recall. AUDITED: `lexicon.held_out_answers()`, `retrieve_defs.held_out()`,
+`substitutions.held_out()` all confirmed (computed set difference) to block all 21
+of this puzzle's own gold answers. All affected selftests
+(`candidates.py`, `retrieve_defs.py`, `lexicon.py`, `sweep.py`, `solve_pass.py`,
+`heldout.py`, `substitutions.py`, `homographs.py`) re-run clean;
+`embed_fit.py selftest` could not be run (torch/transformers not installed in this
+sandbox this run — a pre-existing, disclosed environment gap, unrelated to this
+lever, since this run never touched `embed_fit.py`). No implausible jump (a flat
+regression check, not a gain). NOT DONE, honestly: did not touch `main` (only the
+project owner can merge); did not attempt the much larger full reconciliation of all
+~101 open PRs (today's scope was the three branches that postdate the last
+consolidation, a one-day-sized slice of a much bigger backlog); did not add a new
+candidate-generation mechanism (today's one lever was the consolidation itself); did
+not re-crawl `private_defs` or `substitutions.json` beyond what bootstrap.sh
+produces by default.
+
+**⚠ PROCESS ALERT (2026-12-13, continuing the standing count from PR #121's
+"72+ days/70+ open PRs" on 2026-11-14): 101 open, unmerged PRs (#38-#148), dated
+2026-08-31 through 2026-12-12 — roughly 104 days with ZERO solver-track PRs merged
+to `main`. The backlog has not merely failed to shrink, it has kept pace with (or
+outpaced) the daily cadence: 28 more open PRs since #121's count four weeks ago, for
+an average of 1 new unmerged PR per day with 0 merges in the same period. Every
+prior alert's ask is unchanged and still unmet: the project owner needs to merge (or
+pick a winning trunk from) this backlog, since no session created by this routine
+has the access to do it. Flagged to the project owner directly via this run's own
+notification channel, same as every prior alert.** See the state-table entry above
+for what THIS run could still do unilaterally (branch from the real chain tip,
+catch and remove duplicate reinventions) without that access — a mitigation, not a
+fix, for a problem whose actual fix is a merge decision outside this session's
+power.
+
 **⚠ PROCESS ALERT (2026-11-01, NINTH direct alert — count went UP, not down, since the
 last one):** `list_pull_requests` at the start of this run found **61 open, unmerged PRs**
 (#38-#107) — not fewer than 2026-10-29's 30 as that alert's "someone has been triaging"
@@ -11690,3 +11780,47 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   own deepest tip and flagging it again -- this remains the single largest standing
   problem this project's daily process has, now over three months and roughly 100
   unmerged branches old, and is surfaced to the project owner outside this file too.
+
+- 2026-12-13: **PR-backlog consolidation (not a new candidate-generation mechanism) —
+  caught and removed three stray branches reinventing already-built mechanisms, plus
+  the 11th+ direct process alert.** See the "Current state" section above (inserted
+  right after the baseline line, per this file's established newest-first
+  convention) for the full write-up: 101 open PRs (#38-#148) found at run start;
+  three recent ones (#139, #143, #148) had branched directly from stale `main`
+  rather than the real `daily/2026-12-11-work` chain tip, and all three turned out
+  to independently re-implement mechanisms the chain already had
+  (`defspan_retrieval_candidates`'s end-anchored BM25 query, twice over; 3/4-word
+  adjacent substitution charades, already covered by `substitution_candidates`'
+  `use_3part`/`use_4part`). Cherry-picked all three onto the real chain, resolved
+  every conflict by inspecting both sides rather than blindly keeping one, kept the
+  chain's existing richer versions, discarded the duplicates, and carried over the
+  one genuine non-duplicate fix #139 had (stripping a clue's `(עפ"י <contributor>)`
+  credit tag before windowing `end_candidates()`, which the chain's own
+  `defspan_retrieval_candidates()` now benefits from automatically). Freshly
+  transcribed 21/28 clues of the canonical 2026-05-29 dev puzzle from the public CDN
+  image (bootstrap's 14across scrape succeeded fully this run, 52/52 puzzles, so
+  gold answers came from the real sanctioned scrape, not an image-fallback
+  reconstruction), 0/21 enum mismatches. MEASURED: `candidates.py recall` **4.8%
+  (1/21), mechanical-only and full-defaults identical** — the same long-standing 2D
+  `יחפניות` anagram hit this puzzle has reproduced since 2026-08-06, proportionally
+  matching the historical 28-clue 3.6% baseline and confirming the consolidation
+  changed nothing observable about candidate recall. AUDITED: all three held-out
+  guards (`lexicon.py`, `retrieve_defs.py`, `substitutions.py`) confirmed to block
+  all 21 gold answers; all affected selftests re-run clean except `embed_fit.py`
+  (torch/transformers not installed this run — disclosed, unrelated to this lever).
+  RESEARCH: two searches, both re-confirming saturation (the same ~6-paper cryptic-
+  solving family; the same DictaBERT-lex lead already deferred 2026-09-11) rather
+  than finding anything new — see RESEARCH.md, including a suggested narrower next
+  search angle (duplicate work in asynchronous multi-agent software development)
+  motivated directly by today's own finding.
+  HONEST READ: the real, durable fix here is a merge decision only the project
+  owner can make — this run's branch-from-the-real-tip-and-catch-duplicates approach
+  is a mitigation that limits how much WORSE the backlog's side effects get, not a
+  fix for the backlog itself, which grew by 28 PRs (70->101, #121's count to
+  today's) in the four weeks since the last direct alert, with zero merges in that
+  span. NOT DONE, honestly: did not touch `main`; did not reconcile the other ~98
+  open PRs beyond the three that postdate the last full consolidation (PR #133,
+  2026-11-27); did not attempt a new candidate-generation mechanism (today's one
+  lever was the consolidation); did not re-crawl `private_defs`/`substitutions.json`
+  beyond bootstrap.sh's own default (regenerated small in-memory, never committed,
+  consistent with every prior run's practice).

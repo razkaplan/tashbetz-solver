@@ -4097,3 +4097,41 @@ one concrete, specific, previously-unlogged next step for `embed_fit.py` (try
 BERT-whitening or PromptBERT-style prompting before the mean-pool, not another text-
 selection fix) that is a direct consequence of today's own negative result, not a
 generic literature sweep.**
+
+## 2026-12-13
+
+Two searches, both confirming saturation rather than finding anything new — today's
+lever was a PR-backlog consolidation (see DAILY.md), not a new mechanism, so this pass
+checked whether anything had moved in the two standing areas rather than chasing a
+specific gap.
+
+**"cryptic crossword solver candidate generation definition extraction LLM 2026"** —
+surfaced exactly the same six-paper family logged repeatedly since 2026-08-06
+(2506.04824/Andrews25a ICML 2025, 2412.09012, 2407.08824, 2403.12094, 2104.08620,
+2406.09043). No 2026-dated paper came up at all; the search tool's own honest caveat
+was that results topped out at 2025. **Transfer: none new** — this is the Nth
+consecutive research pass to re-find the same set, which by now says more about the
+field's publication cadence (a slow-moving niche) than about this project's search
+technique.
+
+**"Hebrew morphological analyzer open source 2026 lemmatization crossword lexicon"**
+— surfaced the INT8-quantized ONNX DictaBERT-lex Elasticsearch plugin, which reads as
+new on first glance but is the SAME lead 2026-09-11 already found and explicitly
+deferred ("DictaBERT-lemmatization lead was deferred rather than built"), re-surfacing
+under a slightly different query. Also named HAMSAH (University of Haifa finite-state
+Hebrew morphology), already logged as far back as the 2006-07 HAMSAH/Haifa-lexicon
+papers. **Transfer: none new.**
+
+**Net: this project's two standing research areas (cryptic-solving literature,
+Hebrew NLP tooling) are both fully saturated at this search depth — every query
+angle tried across roughly 20 prior passes now returns a subset of the same ~10
+citations. Honest recommendation for a future run: stop re-running the same two
+general queries and either (a) go deeper on one already-identified lead with an
+actual implementation attempt (BERT-whitening/PromptBERT per 2026-12-11, or
+DictaBERT-lex per 2026-09-11 — both deferred, neither tried) rather than searching
+again, or (b) search a narrower, this-project-specific angle not yet tried (e.g.
+"duplicate work in asynchronous multi-agent software development," motivated by
+today's own backlog-consolidation finding that the same candidate-generation
+mechanism — container device, defspan-retrieval, 3/4-word substitution chains — has
+been independently reinvented upwards of ten times across unmerged branches because
+each day's agent cannot see the others' unmerged work).**
