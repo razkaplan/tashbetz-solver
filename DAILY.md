@@ -58,9 +58,79 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **Candidate recall@N, ORACLE crossing pattern (NEW 2026-11-28, offline, diagnostic UPPER BOUND, not a live number)** | **32.1% (9/28)** on 2026-05-29, vs the SAME puzzle's blind baseline 3.6% (1/28) — every OTHER clue assumed at its gold answer (a perfect sweep's ceiling), bucketed by how many crossing letters the grid's own topology supplies: 1-2 known 66.7% (4/6), 3+ known 22.7% (5/22). All 9 hits via `pattern_candidates`, all plain priority-1 hspell dictionary words (audited, not leaked). NOT comparable to the blind recall@N row above as a same-metric before/after; it is a ceiling, never reachable mid-solve. **2026-11-29 UPDATE, see the row below**: this measurement is now reproduced as the `--no-pattern-segment` ablation baseline (still 32.1%/9/28, unchanged by construction) | not yet a target — diagnostic, see log |
 | **Candidate recall@N, ORACLE crossing pattern + `pattern_segment_candidates` (NEW 2026-11-29, offline — closes 2026-11-28's own disclosed next step: split a multi-part crossing pattern at the enum boundary and match each segment against the lexicon independently, since plain `pattern_candidates` does one WHOLE-answer lookup and is structurally blind to a multi-part answer that is not itself a lex() member)** | **35.7% (10/28), UP from the 32.1% (9/28) `--no-pattern-segment` baseline on the SAME puzzle/corpus/run** — +1 hit, 10 across `דבריאמת` (gold, split `דבר`+`יאמת`, both real independent lex() members, neither the full concatenation itself a member). The gain lands in the "3+ known" bucket specifically (22.7%→27.3%), the bucket 2026-11-28 flagged as weakest and multi-part-dominated — the predicted direction. ROOT-CAUSED a real truncation-priority bug found while measuring, not just reported: with `pattern`/`pattern_segment_candidates` in their original position (after segment/container/charade/culture/retrieval/defspan_retrieval/double_def), `pattern_segment_candidates` DID find gold for 10 across in its own uncapped output (rank 463 of an 868-candidate raw pool) but `segment_candidates` alone had already filled all 25 of the default `max_n` slots before pattern/pattern_segment were ever appended — the same truncation-priority failure mode this file has hit repeatedly since 2026-08-20. Fixed by moving `pattern`/`pattern_segment_candidates` to run FIRST in `generate()`, ahead of even homograph/substitution — a crossing-constrained lexicon lookup is the most targeted signal available when a pattern exists at all. Blind recall@N (`pattern=None`, every `recall_eval()` call) confirmed UNCHANGED, 3.6% (1/28) — the reorder is a no-op when there is no pattern, as designed. AUDITED: `lexicon.held_out_answers()` confirmed (computed) to block all 28 of this puzzle's own gold answers (`gold_norm - blocked` empty); the two pieces `דבר`/`יאמת` confirmed ordinary lex() members (tiers 3/1) and the full string `דבריאמת` confirmed NOT itself a lex() member (which is why plain `pattern_candidates` could never reach it — a genuinely new capability, not a leaked shortcut). No forbidden reads: gold came from bootstrap's sanctioned 14across scrape (52/52 puzzles this run), clue text transcribed fresh from the public CDN image (`data/images/2026-05-28.jpg`), 0/28 enum mismatches against both the real gold lengths and `grid_tools.py validate`. No implausible jump: +3.6pp, well under the ~15-point suspicion bar. New selftests (4 cases: the segment combination itself, the single-part no-op, the one-unmatchable-segment empty-result case, and the `generate()` wiring with/without a pattern) + all 10 pre-existing affected selftests re-run clean | not yet a target — a real, measured, root-caused positive result on n=1 clue/1 puzzle; see log for the full trace |
 
+| **`embed_fit.py rerank(whiten_scores=True)` / CLI `--whiten` (NEW 2026-12-14, offline) — BERT-whitening, RESEARCH.md's 2026-12-11 named next step for the module's own standing anagram-vs-anagram residual, after `strip_fodder` was directly falsified that same day** | Fit a kernel/bias once from 512 `fillbank.json` glosses (public, committed, puzzle-independent — no held-out filter needed, same no-leak property the module already had). **MEASURED NEGATIVE on the standing test case (2D, gold `יחפניות`, tied against `חיפאיות`, the same real dictionary anagram of the identical fodder that has outranked it since 2026-10-29): whitening changes the raw scores (baseline חיפאיות 0.4198/יחפניות 0.3182 → whitened 0.1899/0.1078) but NOT their relative order, in every configuration tried (unrestricted, `dict_only`, `dict_only+strip_fodder`) — חיפאיות stays ahead in all four.** On a freshly transcribed 13-clue DOWN-only slice of 2026-05-29 (13/28 clues — across section honestly not attempted this run, see log; 0/13 enum mismatches against real 14across gold): `eval --dict-only`: MRR **1.000 → 0.500, rank 1→2, IDENTICAL with `--whiten` on or off** — same single recall-hit (2D), same rank, no movement at all. One-time fit cost 16.7s (cached per process; negligible against the eval's own per-clue model calls) | not yet a target — a real, clean, root-caused negative result; see log and RESEARCH.md for why (PromptBERT's own paper argues anisotropy, which whitening targets, is not actually the main cause of weak BERT sentence-embedding quality — independent support for today's own null result) |
+
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
-Last lever added (2026-12-13): **not a new mechanism — a direct consolidation of the
+Last lever added (2026-12-14): **`embed_fit.py` gains BERT-whitening (`whiten_scores=True` /
+CLI `--whiten`), RESEARCH.md's own named next step from 2026-12-11** (the lead left after
+`strip_fodder` was directly falsified that day — shifted both candidates' scores but not
+their relative order). `_whitening_kernel_bias()` fits a linear re-centering+decorrelating
+transform (Su et al. 2021, arXiv:2103.15316) from 512 glosses in `solver/lex/fillbank.json`
+(public, committed, not puzzle-specific — confirmed directly that none of today's 13 gold
+answers appear as fillbank keys, and the module needs no held-out filter regardless, same
+as its existing frozen-model safety property) rather than from the small per-clue candidate
+pool itself, which at <10 items cannot support a 768-dim covariance estimate (the sample
+covariance is rank-deficient by construction; singular values are floored at `s.max()*1e-6`
+before inverting rather than silently dividing by ~0 — disclosed as a numerical-stability
+choice, not a tuned hyperparameter). Composes with `dict_only`/`strip_fodder`; a
+`dict_only`-pinned sentinel is never whitened (selftested directly).
+
+Bootstrap first (`./bootstrap.sh --dev-only`): 14across worked FULLY this run (52/52
+puzzles, 1,457 clues, no bot-wall) — reverted the smaller `substitutions.json` regression
+bootstrap's own step 4 produces, per the standing documented warning. Transcribed the DOWN
+half of the canonical dev puzzle (2026-05-29) fresh from `data/images/2026-05-28.jpg` (the
+ACROSS clues printed in this image's column genuinely begin at "15." with no visible column
+for 1/7/8/9/10/11/13 — checked directly with a wide, unscoped crop of the whole clue-text
+region before accepting this, not assumed from the historical "gap" note alone — honestly
+not resolved today, left for a future run rather than guessed at). All 13 down enum sums
+(single- and multi-part) cross-validated against the real 14across gold answer lengths via
+`build_dataset.py`'s own `len_ok` check: **0/13 mismatches.**
+
+MEASURED (`python3 solver/embed_fit.py eval data/dataset/clues.jsonl dev --dict-only
+[--whiten]`, plus direct `rerank()` calls on the standing test pair): see the state table row
+above for the exact numbers. Net: whitening is a clean, root-caused NULL — it moves the raw
+cosine values but never the relative order between the two candidates this diagnostic has
+tracked since 2026-10-29, in every one of 4 configurations tried, and the full-pipeline
+`eval --dict-only --whiten` reproduces `eval --dict-only`'s MRR/rank exactly (1.000→0.500,
+rank 1→2, both ways) on today's 13-clue sample.
+
+AUDITED (mandatory gate). `lexicon.held_out_answers()`, `retrieve_defs.held_out()`,
+`substitutions.held_out()` all confirmed (computed set difference, not assumed) to block all
+13 of today's gold answers. Background corpus leak check done explicitly, not just assumed
+from "it's public data": grepped `fillbank.json`'s 2,450 keys against all 13 gold
+answers — zero overlap. No forbidden reads: only the public CDN image and the sanctioned
+`data/answers/by_date/2026-05-29.json` (14across scrape, used only to validate enum sums,
+never to generate a candidate) were read; no answers site, no solution search. No
+implausible jump — this is a flat/negative result, the opposite of what the implausibility
+rule worries about. All 10 affected selftests (`embed_fit.py` incl. 5 new whitening cases,
+`candidates.py`, `lexicon.py`, `prove.py`, `substitutions.py`, `retrieve_defs.py`,
+`heldout.py`, `deffit.py`, `sweep.py`, `solve_pass.py`, `homographs.py`) re-run clean.
+
+HONEST READ: this closes RESEARCH.md's own named lead and gives a genuinely different
+answer than "untested" — PromptBERT's own paper (Jiang et al., EMNLP 2022, arXiv:2201.04337,
+found while researching what to try if whitening failed) argues anisotropy is NOT the
+primary cause of weak BERT sentence-embedding quality, naming static token-embedding bias
+and ineffective layers instead; today's own null result (a geometric, anisotropy-targeted
+fix changing nothing about which candidate wins) is independent empirical support for that
+diagnosis over the anisotropy story this module's docstring has carried unquestioned since
+2026-10-29. The concrete next step, if `embed_fit.py` is revisited, is PromptBERT's own
+prompt-template method (needs an `AutoModelForMaskedLM` head, which `_load()` does not
+currently expose — a real code change, not a flag), not another post-hoc geometric
+transform on the mean-pooled output.
+
+NOT DONE, honestly: did not transcribe the ACROSS half of 2026-05-29 (13/28 clues only,
+disclosed above); did not implement PromptBERT itself (today's one-lever budget went to
+whitening, per RESEARCH.md's own prior recommendation — a second embed_fit.py change in one
+run would violate the one-lever rule); did not re-measure on a second puzzle (n=1 puzzle,
+n=1 residual pair, same standing limitation every `embed_fit.py` measurement since
+2026-10-29 has disclosed); did not touch the PR backlog itself — still **102 open,
+unmerged PRs since 2026-08-30** (the 11th process alert, PR #149, is itself one of them) —
+branched from the real chain tip (`daily/2026-12-13-work`), not stale `main`, per the
+standing "Each run, in order" item 0, so today's work does not add a new divergent stray
+branch to that count.
+
+Previous lever (2026-12-13): **not a new mechanism — a direct consolidation of the
 three stray branches that had drifted off the daily chain since the last
 consolidation (PR #133, 2026-11-27), closing part of the same compounding-PR-backlog
 problem this file has flagged repeatedly (see the PROCESS ALERT immediately below).**

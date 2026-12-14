@@ -73,10 +73,18 @@ data asset; it is reconstructible from the public model id named here instead. E
 function that needs the model raises a clear, actionable RuntimeError if the packages
 are missing rather than failing obscurely.
 
+WHITENING (2026-12-14, this run's lever — see _whitening_kernel_bias()'s docstring):
+RESEARCH.md's 2026-12-11 entry named BERT-whitening as a concrete, cheap, training-
+free next step for the anagram-vs-anagram residual strip_fodder could not close.
+`whiten_scores=True` / CLI `--whiten` fits a linear re-centering+decorrelating
+transform on fillbank.json's glosses (public, not puzzle-specific — no held-out
+filter needed) and applies it to both embeddings before cosine similarity.
+Composes with dict_only/strip_fodder; a dict_only sentinel is never whitened.
+
 CLI:
-  python3 solver/embed_fit.py score "<clue text>" <candidate>
-  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ...
-  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder]
+  python3 solver/embed_fit.py score "<clue text>" <candidate> [--whiten]
+  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten]
+  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten]
   python3 solver/embed_fit.py selftest
 """
 import sys, os, re, json
@@ -131,7 +139,71 @@ def embed(text):
     return vec
 
 
-def score(clue_text, candidate, fodder=None):
+WHITENING_BACKGROUND_N = 512
+
+
+def _whitening_background_texts(n=WHITENING_BACKGROUND_N):
+    """Background text sample for BERT-whitening statistics: short, real Hebrew
+    definitions from solver/lex/fillbank.json (2,450 entries, committed, public,
+    curated dictionary glosses — not puzzle-specific, no held-out gold in it, so
+    unlike every corpus-built tool elsewhere here, this needs no held-out filter,
+    same as the model itself). Deterministic (sorted keys, fixed stride) so the
+    fitted kernel/bias are reproducible run to run without pinning a random seed."""
+    path = os.path.join(ROOT, 'solver', 'lex', 'fillbank.json')
+    glosses = json.load(open(path))
+    keys = sorted(glosses)
+    if n >= len(keys):
+        return [glosses[k] for k in keys]
+    stride = len(keys) / n
+    return [glosses[keys[int(i * stride)]] for i in range(n)]
+
+
+@lru_cache(maxsize=1)
+def _whitening_kernel_bias(n=WHITENING_BACKGROUND_N):
+    """BERT-whitening (Su et al. 2021, "Whitening Sentence Representations for
+    Better Semantics and Faster Retrieval") — RESEARCH.md's 2026-12-11 lead for
+    this module's own standing anagram-vs-anagram residual (DAILY.md): two real
+    dictionary words, both genuine anagrams of the identical fodder, where the
+    unwhitened embedding still favors the surface-overlap winner over gold even
+    after dict_only (2026-12-10) and strip_fodder (2026-12-11, directly falsified
+    — moved both candidates' raw scores but not their relative order) were tried.
+    A linear transform, fit once on a BACKGROUND corpus, that re-centers and
+    decorrelates the embedding space before cosine similarity is taken: mean-
+    pooled BERT embeddings are known to cluster in a narrow, non-isotropic cone
+    regardless of relatedness (this module's own docstring already names
+    "anisotropy" as the suspected cause of the original 2026-10-29 regression).
+
+    Fit from fillbank.json's glosses, not from the small per-clue candidate pool
+    being scored: a handful of candidates (often under 10) cannot support a
+    full-rank 768-dim covariance estimate — the textbook small-n-large-d failure
+    of a sample covariance matrix — where the whitening paper's own method
+    assumes a background of a few thousand unlabeled sentences. Cached
+    (lru_cache) so a run scoring many clues pays this cost once.
+
+    Returns (kernel, mu) for whiten() below. `s = max(s, s.max()*1e-6)` floors
+    near-zero singular values before inverting: with n=512 texts in a 768-dim
+    space, the sample covariance is rank-deficient by construction (at most
+    n-1 nonzero singular values), and 1/sqrt(~0) would blow up rather than
+    silently vanish — a disclosed numerical-stability choice, not a tuned
+    hyperparameter."""
+    import numpy as np
+    texts = _whitening_background_texts(n)
+    vecs = np.stack([embed(t).numpy() for t in texts])
+    mu = vecs.mean(axis=0, keepdims=True)
+    cov = np.cov(vecs.T)
+    u, s, _vt = np.linalg.svd(cov)
+    s = np.maximum(s, s.max() * 1e-6)
+    kernel = u.dot(np.diag(1.0 / np.sqrt(s)))
+    return kernel, mu
+
+
+def whiten(vec, kernel, mu):
+    """Apply a fitted whitening transform (see _whitening_kernel_bias) to one
+    embedding vector (numpy array in, numpy array out)."""
+    return ((vec.reshape(1, -1) - mu).dot(kernel)).reshape(-1)
+
+
+def score(clue_text, candidate, fodder=None, whiten_scores=False):
     """Cosine similarity between the clue's (credit-stripped) surface and one candidate
     word. Higher = more related in this model's training distribution. NOT calibrated
     against deffit.py's def_fit scale or any fixed threshold — only meaningful as a
@@ -143,12 +215,25 @@ def score(clue_text, candidate, fodder=None):
     fodder (2026-12-11): when given, score against residual_text(clue_text, fodder)
     instead of the full clue — see that function and the module docstring's
     ANAGRAM-VS-ANAGRAM section. None (the default) is the original, unrestricted
-    behavior, unchanged."""
+    behavior, unchanged.
+
+    whiten_scores (2026-12-14): when True, both embeddings are passed through
+    _whitening_kernel_bias()'s fitted transform before cosine similarity —
+    see that function's docstring. False (the default) is the original,
+    unwhitened behavior, unchanged. Independent of fodder/dict_only; composes
+    with either."""
     _, _, torch = _load()
     import torch.nn.functional as F
     text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
     a = embed(text)
     b = embed(candidate)
+    if whiten_scores:
+        import numpy as np
+        kernel, mu = _whitening_kernel_bias()
+        aw = whiten(a.numpy(), kernel, mu)
+        bw = whiten(b.numpy(), kernel, mu)
+        denom = float(np.linalg.norm(aw) * np.linalg.norm(bw))
+        return float(np.dot(aw, bw)) / denom if denom else 0.0
     return F.cosine_similarity(a, b, dim=0).item()
 
 
@@ -236,7 +321,7 @@ def _dict_priority_map():
         os.chdir(cwd)
 
 
-def rerank(clue_text, cands, dict_only=False, strip_fodder=False):
+def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=False):
     """Stable-sorts candidate dicts (candidates.py's own shape, each with an 'answer'
     key) by embed_fit score, descending; ties preserve candidates.py's own
     mechanism-priority order. Returns NEW dicts (each carries an 'embed_fit' key);
@@ -249,7 +334,13 @@ def rerank(clue_text, cands, dict_only=False, strip_fodder=False):
 
     strip_fodder (2026-12-11): when True, a scored candidate's own `fodder` (when
     present and locatable) is dropped from the clue text before embedding — see
-    residual_text()'s docstring. Independent of dict_only; the two compose."""
+    residual_text()'s docstring. Independent of dict_only; the two compose.
+
+    whiten_scores (2026-12-14): when True, scores go through score()'s
+    BERT-whitening transform. A candidate pinned to NOT_DICT_TIER_SENTINEL by
+    dict_only is NOT whitened (it is a sentinel, not a real embedding score, so
+    there is nothing to whiten) — composes with dict_only/strip_fodder the same
+    way strip_fodder already does."""
     lexmap = _dict_priority_map() if dict_only else None
     scored = []
     for i, c in enumerate(cands):
@@ -257,7 +348,7 @@ def rerank(clue_text, cands, dict_only=False, strip_fodder=False):
             s = NOT_DICT_TIER_SENTINEL
         else:
             fodder = c.get('fodder') if strip_fodder else None
-            s = score(clue_text, c['answer'], fodder=fodder)
+            s = score(clue_text, c['answer'], fodder=fodder, whiten_scores=whiten_scores)
         scored.append((s, i, c))
     scored.sort(key=lambda x: (-x[0], x[1]))
     out = []
@@ -280,7 +371,8 @@ NON_RETRIEVAL_MECHANISMS = {
 # shaped. Conditional on recall@N (gold already in candidates.generate()'s pool) —
 # gold is used only to SCORE the outcome after generation, never to generate.
 # ---------------------------------------------------------------------------
-def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder=False):
+def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder=False,
+                whiten_scores=False):
     sys.path.insert(0, HERE)
     import candidates as cand_mod
 
@@ -304,7 +396,7 @@ def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder
             continue
         recall_hit += 1
         reranked = rerank(r['clue_text'], cands, dict_only=dict_only,
-                           strip_fodder=strip_fodder)
+                           strip_fodder=strip_fodder, whiten_scores=whiten_scores)
         re_rank = [c['answer'] for c in reranked].index(gold) + 1
         base_top1 += base_rank == 1
         rerank_top1 += re_rank == 1
@@ -471,6 +563,41 @@ def selftest():
           f'{same_either_way} (expected True)')
     ok &= same_either_way
 
+    print("--- whiten: a fitted kernel/bias actually transforms a real embedding "
+          "(not a no-op), and score(whiten_scores=True) still returns a valid "
+          "cosine-similarity-shaped number in [-1, 1] ---")
+    import numpy as np
+    kernel, mu = _whitening_kernel_bias(n=64)  # small n here: speed, not the measured number
+    raw = embed('שרה').numpy()
+    wh = whiten(raw, kernel, mu)
+    print(f'  whitening changes the vector: {not np.allclose(raw, wh)} (expected True)')
+    ok &= not np.allclose(raw, wh)
+    s_match_w = score('מי שרה בבוקר', 'שרה', whiten_scores=True)
+    s_other_w = score('מי שרה בבוקר', 'שולחן', whiten_scores=True)
+    print(f'  whitened sim(clue, שרה)={s_match_w:.3f}  sim(clue, שולחן)={s_other_w:.3f} '
+          f'(in-range, not asserting which direction wins — that is a measured '
+          f'question, see DAILY.md, not a selftest assumption)')
+    ok &= -1.0001 <= s_match_w <= 1.0001 and -1.0001 <= s_other_w <= 1.0001
+    print("--- rerank(whiten_scores=True): still never drops/adds a candidate, "
+          "composes with dict_only (a sentinel stays a sentinel, not whitened) ---")
+    out_w = rerank('מי שרה בבוקר', cands, whiten_scores=True)
+    same_set_w = {c['answer'] for c in cands} == {c['answer'] for c in out_w}
+    ok &= same_set_w and len(cands) == len(out_w)
+    print(f'  same answer set and count before/after: {same_set_w} (expected True)')
+    cand_mod.lex = lambda: {'שרה': 1, 'שרהנוי': 2}
+    try:
+        out_dw = rerank('מי שרה נוי בבוקר',
+                         [{'answer': 'שרהנוי', 'mechanism': 'anagram', 'fodder': None},
+                          {'answer': 'שרה', 'mechanism': 'pattern', 'fodder': None}],
+                         dict_only=True, whiten_scores=True)
+        sentinel_untouched = any(c['answer'] == 'שרהנוי' and c['embed_fit'] == NOT_DICT_TIER_SENTINEL
+                                  for c in out_dw)
+        print(f'  dict_only+whiten_scores: excluded candidate still pinned to the exact '
+              f'sentinel, not whitened: {sentinel_untouched} (expected True)')
+        ok &= sentinel_untouched
+    finally:
+        cand_mod.lex = orig_lex
+
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok
 
@@ -481,23 +608,29 @@ def main():
         sys.exit(1)
     cmd = sys.argv[1]
     if cmd == 'score':
-        print(f'{score(sys.argv[2], norm(sys.argv[3])):.4f}')
+        whiten_scores = '--whiten' in sys.argv
+        rest = [a for a in sys.argv[2:] if a != '--whiten']
+        print(f'{score(rest[0], norm(rest[1]), whiten_scores=whiten_scores):.4f}')
     elif cmd == 'rerank':
-        clue = sys.argv[2]
+        whiten_scores = '--whiten' in sys.argv
+        rest = [a for a in sys.argv[2:] if a != '--whiten']
+        clue = rest[0]
         cands = [{'answer': norm(c), 'mechanism': 'cli', 'fodder': None}
-                  for c in sys.argv[3:]]
-        for c in rerank(clue, cands):
+                  for c in rest[1:]]
+        for c in rerank(clue, cands, whiten_scores=whiten_scores):
             print(f'{c["embed_fit"]:.4f}\t{c["answer"]}')
     elif cmd == 'eval':
-        flags = {'--dict-only', '--strip-fodder'}
+        flags = {'--dict-only', '--strip-fodder', '--whiten'}
         rest = [a for a in sys.argv[2:] if a not in flags]
         dict_only = '--dict-only' in sys.argv[2:]
         strip_fodder = '--strip-fodder' in sys.argv[2:]
+        whiten_scores = '--whiten' in sys.argv[2:]
         path = rest[0]
         split = rest[1] if len(rest) > 1 else None
-        res = evalrerank(path, split, dict_only=dict_only, strip_fodder=strip_fodder)
+        res = evalrerank(path, split, dict_only=dict_only, strip_fodder=strip_fodder,
+                          whiten_scores=whiten_scores)
         print(f"total clues: {res['total']}   recall_hit: {res['recall_hit']}"
-              f"   dict_only={dict_only}   strip_fodder={strip_fodder}")
+              f"   dict_only={dict_only}   strip_fodder={strip_fodder}   whiten={whiten_scores}")
         print(f"base_top1: {res['base_top1']}   rerank_top1: {res['rerank_top1']}")
         print(f"base_mrr: {res['base_mrr']:.3f}   rerank_mrr: {res['rerank_mrr']:.3f}")
         print(f"moved_up: {res['moved_up']}   moved_down: {res['moved_down']}   "

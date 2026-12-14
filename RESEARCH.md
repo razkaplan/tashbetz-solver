@@ -4135,3 +4135,60 @@ today's own backlog-consolidation finding that the same candidate-generation
 mechanism — container device, defspan-retrieval, 3/4-word substitution chains — has
 been independently reinvented upwards of ten times across unmerged branches because
 each day's agent cannot see the others' unmerged work).**
+
+## 2026-12-14
+
+Took 2026-12-13's own honest recommendation literally: did not re-run the two
+saturated general queries. Implemented the concretely-named deferred lead instead
+(BERT-whitening, 2026-12-11's own next step for `embed_fit.py`'s anagram-vs-anagram
+residual — see DAILY.md for the full measurement), then searched twice to fill in
+exactly what that implementation needed: whether small-sample whitening is sound,
+and whether anisotropy is even the right diagnosis.
+
+**"small sample whitening sentence embeddings few hundred examples BERT-whitening
+low resource"** — the original BERT-whitening paper (Su et al. 2021, arXiv:2103.15316)
+and a 2022 follow-up, **Kernel-Whitening: Overcome Dataset Bias with Isotropic
+Sentence Embedding** (arXiv:2210.07547), both confirmed real and on-topic, but
+neither result reports performance as a function of background-corpus size — the
+search tool's own honest caveat was that this specific dependence is not covered,
+only inferable. **Transfer: informs a design choice, not a citation to build from**
+— today's implementation used `fillbank.json` (2,450 entries, committed, public,
+puzzle-independent) as the background, sampling 512, specifically BECAUSE the
+original method assumes thousands of unlabeled sentences and a per-clue candidate
+pool (often <10 items) cannot support a 768-dim covariance estimate at all; this
+avoids the small-n failure mode by construction rather than testing it.
+Kernel-Whitening's own motivation (overcoming DATASET bias, not just anisotropy) is
+a plausible next lead if whitening's own measured result (below) needed a different
+background corpus, but that is not what today's result actually shows.
+
+**"PromptBERT prompt-based sentence embedding short word similarity disambiguate
+same anagram letters"** — surfaced nothing anagram-specific (disclosed by the
+search tool itself), but did surface something that changes how to read today's own
+result: **PromptBERT's own paper (Jiang et al., EMNLP 2022, arXiv:2201.04337)
+argues anisotropy is NOT the primary cause of weak BERT sentence-embedding
+performance** — its stated diagnosis is static token-embedding bias and ineffective
+BERT layers instead, which whitening (an anisotropy-targeted fix) does not touch at
+all. **Transfer: directly relevant, not just adjacent** — `embed_fit.py`'s own
+docstring has attributed its regression to "anisotropy" since 2026-10-29 without
+ever testing that diagnosis against an alternative; today's own measured result
+(whitening fit on a real background corpus, both with and without dict_only/
+strip_fodder, left the standing יחפניות/חיפאיות residual completely unchanged — see
+DAILY.md) is independent evidence for PromptBERT's position over the anisotropy
+story this module has carried for over a month: if the cause here is static
+token-embedding bias rather than the shape of the embedding cloud, a geometric
+transform like whitening would be expected to do exactly what it did today —
+nothing. **This is today's one concrete next step for whoever revisits
+`embed_fit.py`: try PromptBERT's own prompt-template method (e.g. wrapping the
+input as `"X" means [MASK]` and reading the [MASK] position) rather than another
+post-hoc geometric transform on the mean-pooled output** — untested here (a second
+embed_fit.py change in one run would violate the one-lever rule, and PromptBERT's
+template needs an MLM head, which `_load()`'s current `AutoModel` (not
+`AutoModelForMaskedLM`) does not expose — a real implementation change, not a flag).
+
+**Net: two searches, both directly load-bearing for today's own implementation and
+its interpretation (not a repeat of the saturated general sweep) — one shaped the
+background-corpus design choice before the fact, the other reframes the result
+after it. Concrete next step for `embed_fit.py`, if revisited: PromptBERT-style
+prompting with an MLM head, not another whitening/geometric variant — today's
+result is evidence against (not merely "untested for") the anisotropy diagnosis
+this module has carried since 2026-10-29.**
