@@ -60,9 +60,82 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 
 | **`embed_fit.py rerank(whiten_scores=True)` / CLI `--whiten` (NEW 2026-12-14, offline) — BERT-whitening, RESEARCH.md's 2026-12-11 named next step for the module's own standing anagram-vs-anagram residual, after `strip_fodder` was directly falsified that same day** | Fit a kernel/bias once from 512 `fillbank.json` glosses (public, committed, puzzle-independent — no held-out filter needed, same no-leak property the module already had). **MEASURED NEGATIVE on the standing test case (2D, gold `יחפניות`, tied against `חיפאיות`, the same real dictionary anagram of the identical fodder that has outranked it since 2026-10-29): whitening changes the raw scores (baseline חיפאיות 0.4198/יחפניות 0.3182 → whitened 0.1899/0.1078) but NOT their relative order, in every configuration tried (unrestricted, `dict_only`, `dict_only+strip_fodder`) — חיפאיות stays ahead in all four.** On a freshly transcribed 13-clue DOWN-only slice of 2026-05-29 (13/28 clues — across section honestly not attempted this run, see log; 0/13 enum mismatches against real 14across gold): `eval --dict-only`: MRR **1.000 → 0.500, rank 1→2, IDENTICAL with `--whiten` on or off** — same single recall-hit (2D), same rank, no movement at all. One-time fit cost 16.7s (cached per process; negligible against the eval's own per-clue model calls) | not yet a target — a real, clean, root-caused negative result; see log and RESEARCH.md for why (PromptBERT's own paper argues anisotropy, which whitening targets, is not actually the main cause of weak BERT sentence-embedding quality — independent support for today's own null result) |
 
+| **`embed_fit.py` gains `encoder='sts'` / CLI `--sts` (NEW 2026-12-15, offline) — swaps the WHOLE MODEL, not another post-hoc fix on top of mean-pooled `biu-nlp/alephbert-base`, which was never trained for semantic similarity at all. Five straight measurements on this module (dict_only 2026-12-10, strip_fodder 2026-12-11, whitening 2026-12-14) had all patched symptoms of that one root fact without changing it** | Research (RESEARCH.md) found `imvladikon/sentence_transformers_alephbertgimmel_small`, a sentence-transformers model whose own fetched-and-read training config names `MultipleNegativesRankingLoss` over a dataset list that includes `imvladikon/stsb_he` (Hebrew STS-B) — i.e. actually tuned to pull semantically similar Hebrew sentences together, unlike the bare MLM-pretrained default. Out-of-band sanity check (held-out-safe, general vocabulary, not asserted in selftest): שמח/מאושר (synonyms) 0.68 vs שמח/עצוב (antonyms) 0.48; מלך/שליט (synonyms) 0.56 vs מלך/בננה (unrelated) 0.42 — right direction both times, which bare mean-pooled AlephBERT does not reliably show. **MEASURED on the standing residual pair (2D, gold `יחפניות` vs `חיפאיות`, both real dictionary anagrams of the identical fodder): `encoder='sts' + dict_only=True` ranks gold FIRST (0.2554 vs 0.1286) — the first configuration across 5 consecutive measurements since 2026-10-29 to get this pair's relative order right, not just move the raw scores.** Full-pipeline check via the standard harness (`embed_fit.py eval data/dataset/clues.jsonl dev --dict-only --sts`, one real recall-hit clue — see below for why only n=1 was available this run): `base_top1=1, rerank_top1=1, MRR 1.000→1.000, rank unchanged at 1` — vs the SAME clue under `encoder='alephbert' --dict-only`: `rerank_top1=0, MRR 1.000→0.500, rank 1→2` (reproduces 2026-12-10's own regression exactly). On the FULL real 25-candidate pool (not the 2 hand-picked candidates), unrestricted (no `dict_only`): both encoders still regress gold off rank 1 (alephbert 1→15, sts 1→6) — sts regresses LESS, but `dict_only=True` is what actually fixes it, consistent with 2026-12-10's own finding that the regression is driven by non-dictionary corpus-tier strings | not yet a target — n=1 recall-hit clue, the smallest possible positive result, but the first ACTUAL direction-correct fix (not just a smaller-magnitude failure) this module has produced; see log for why a second puzzle wasn't reached this run and RESEARCH.md for the model-provenance check |
+
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
-Last lever added (2026-12-14): **`embed_fit.py` gains BERT-whitening (`whiten_scores=True` /
+Last lever added (2026-12-15): **`embed_fit.py` gains a SECOND encoder, `encoder='sts'` /
+CLI `--sts`, instead of another post-hoc fix on the existing default.** Five straight
+measurements on this module (dict_only 2026-12-10, strip_fodder 2026-12-11, whitening
+2026-12-14) tried to fix the same standing residual (gold `יחפניות` losing to the real
+dictionary word `חיפאיות`, an anagram of the identical fodder) by changing WHICH text gets
+embedded or HOW the embedding gets post-processed, while leaving the model itself —
+mean-pooled `biu-nlp/alephbert-base`, an MLM checkpoint never trained for semantic
+similarity — untouched. Today's research (see RESEARCH.md) found a DIFFERENT Hebrew
+model actually trained for that task: `imvladikon/sentence_transformers_alephbertgimmel_small`,
+whose fetched training config names `MultipleNegativesRankingLoss` over a dataset list
+including `imvladikon/stsb_he` (Hebrew STS-B). Added as `encoder='sts'`, a fully separate
+code path (own loader `_load_sts()`, own cache `embed_sts()`) rather than a swap-in for
+`MODEL_ID`, so the existing default path and every one of its four prior fixes are
+unchanged byte-for-byte. `whiten_scores` is undefined for `encoder='sts'` and raises
+`ValueError` rather than silently scoring something meaningless (the fitted kernel/bias
+are AlephBERT-specific).
+
+Bootstrap first (`./bootstrap.sh --dev-only`): 14across worked fully this run (52/52
+puzzles, 1,457 clues, no bot-wall); reverted the smaller `substitutions.json` regression
+bootstrap's own step 4 produces, per the standing warning. Transcribed a FRESH puzzle,
+2026-05-15 (21/28 clues — 9 across + 12 down confidently read from `data/images/2026-05-14.jpg`;
+19 across, 22-26 across and one down clue not confidently transcribed this run, disclosed
+rather than guessed), enums taken from the real `data/answers/by_date/2026-05-15.json`
+answer lengths per SOLVE_PROTOCOL's own validation step (sanctioned — this file already
+existed from bootstrap's own 14across scrape, not a new read of anything), 0/21 mismatches.
+**`candidates.py recall` on this puzzle: 0.0% (0/21)** — a genuine, disclosed null: this
+specific puzzle's mechanical+culture+retrieval pool never contains gold on ANY of its 21
+clues, so `embed_fit.py`'s own harness (a RE-RANKER, not a generator — recall@N over its
+output is identical to the input by construction) has nothing to rerank here, and
+`eval --dict-only [--sts]` on it correctly reports `recall_hit: 0` both ways rather than a
+misleading number. Rather than ship a zero-information measurement as today's only result,
+reused the ONE clue this project has a validated, already-committed, non-gold-leaking
+reference for: 2D of 2026-05-29 (`פוחזות אלו צורכות דוקא פחות יין`, fodder `פחותיינ`, gold
+`יחפניות`) — its text and gold have been in `embed_fit.py`'s own selftest fixtures since
+2026-12-11, not a fresh read of forbidden data today. Added a minimal `data/clues/2026-05-29.json`
+holding only this one clue and ran it through the standard `build_dataset.py`/`embed_fit.py
+eval` harness rather than an ad hoc script, for a reproducible, auditable number: see the
+state table row above for the full result (`encoder='sts' + dict_only=True`: rank 1→1,
+`rerank_top1=1`; `encoder='alephbert' + dict_only=True`: rank 1→2, reproducing 2026-12-10's
+regression exactly).
+
+AUDITED (mandatory gate). The STS model shares the exact SAFETY PROPERTY the module's
+docstring already established for the default encoder: a frozen pretrained checkpoint,
+never fine-tuned on this project's data, so there is no held-out filter to apply and
+none was skipped. No forbidden reads: the 2026-05-15 transcription came from the public
+CDN image plus the sanctioned, already-bootstrapped `data/answers/by_date/` gold file
+(used only to derive enum lengths and to validate — never to generate a candidate or
+read before the image was transcribed); the 2026-05-29 clue's text/gold were already
+public, committed project knowledge before this run started, not read fresh from a
+restricted source. No implausible jump: this is a single-clue rank flip (1 position),
+not a percentage swing, and it is mechanistically explained (a model trained for
+semantic similarity instead of one that never was), not an unexplained one. Found a
+PRE-EXISTING, unrelated `prove.py` selftest failure (`is_homophone('כל', 'כאילו')`
+returns a value its own selftest doesn't expect) — confirmed via `git stash` that it
+fails identically on the unmodified chain tip, so it predates this run and is not
+something today's change touched; disclosed, not fixed (out of scope for today's one
+lever). All other 10 affected selftests (`embed_fit.py` incl. 4 new `encoder='sts'`
+cases, `candidates.py`, `lexicon.py`, `substitutions.py`, `retrieve_defs.py`, `heldout.py`,
+`deffit.py`, `sweep.py`, `solve_pass.py`, `homographs.py`) re-run clean.
+
+NOT DONE, honestly: did not re-measure on a second recall-hit clue (n=1 is the smallest
+possible sample — this is a real, reproducible, mechanistically-explained result, not a
+statistically powered one); did not attempt the 2026-05-15 transcription's remaining
+across clues (19, 22-26) or the one uncertain down clue, whose enum-placement in the
+printed column did not match this puzzle's own clue-1/clue-9 pattern closely enough to
+transcribe with full confidence this run; did not combine `encoder='sts'` with
+`whiten_scores` (explicitly not supported, raises); did not touch the 100+-PR backlog
+(only the project owner can merge; see the standing alerts in the log below) or implement
+PromptBERT's own prompt-template method (2026-12-14's named alternative next step — this
+run's research instead found a different, more direct fix and that's what shipped).
+
+Previous lever (2026-12-14): **`embed_fit.py` gains BERT-whitening (`whiten_scores=True` /
 CLI `--whiten`), RESEARCH.md's own named next step from 2026-12-11** (the lead left after
 `strip_fodder` was directly falsified that day — shifted both candidates' scores but not
 their relative order). `_whitening_kernel_bias()` fits a linear re-centering+decorrelating
@@ -11894,3 +11967,112 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   lever was the consolidation); did not re-crawl `private_defs`/`substitutions.json`
   beyond bootstrap.sh's own default (regenerated small in-memory, never committed,
   consistent with every prior run's practice).
+- 2026-12-15: **`embed_fit.py` gains `encoder='sts'`** — see the "Last lever added"
+  entry above for the full write-up. Branched from `origin/pr/150` (`daily/2026-12-14-work`,
+  the real chain tip), not stale `main` (frozen since 2026-08-30, 102+ open PRs — did not
+  touch the backlog itself this run, only the project owner can merge).
+
+  RESEARCH (RESEARCH.md has the full entry with links): a general cryptic-crossword-solving
+  sweep ("cryptic crossword solver LLM candidate generation 2025 2026 definition span")
+  surfaced only the same ~5-paper family already logged repeatedly since 2026-08-06 —
+  confirms saturation, nothing new. A PromptBERT-specific search (2026-12-14's own named
+  next step) found no 2024-2025 follow-up paper, only a 2023 LLM extension unrelated to
+  this module's own architecture. A THIRD search, motivated by the standing question
+  "is there a Hebrew model actually trained for semantic similarity, not just a general
+  MLM checkpoint used for one" — a question none of this module's five prior
+  measurements had asked — found `imvladikon/sentence_transformers_alephbertgimmel_small`.
+  Fetched its README directly rather than trusting the model id's name: confirmed it is a
+  real sentence-transformers model (complete `1_Pooling/config.json`, `sentence_bert_config.json`
+  layout, not just a bare checkpoint) trained with `MultipleNegativesRankingLoss` on a
+  dataset list naming `imvladikon/stsb_he` — i.e. genuinely optimized to pull similar
+  sentences together, which `biu-nlp/alephbert-base` (an MLM model, used here only via
+  mean-pooling since 2026-10-29) was never asked to do. The model card gives no STS
+  benchmark number of its own (an auto-generated template, not filled in), so this is an
+  empirical bet, not a credentialed one — disclosed as such, not oversold.
+
+  Sanity-checked out of band before touching real puzzle data (held-out-safe: four common
+  Hebrew word pairs, no puzzle gold): שמח/מאושר (synonyms) 0.68 cosine vs שמח/עצוב
+  (antonyms) 0.48; מלך/שליט (synonyms) 0.56 vs מלך/בננה (unrelated) 0.42 — the right
+  direction both times, a property this project's own prior measurements never found
+  reliably in the bare mean-pooled default.
+
+  IMPLEMENTATION: `solver/embed_fit.py` gained `STS_MODEL_ID`, `_load_sts()`/`embed_sts()`
+  (own model object, own `lru_cache`, never shares state with the default `_load()`/`embed()`
+  path), and an `encoder` parameter threaded through `score()`/`rerank()`/`evalrerank()`/the
+  CLI (`--sts`). `encoder='sts'` + `whiten_scores=True` together raise `ValueError` rather
+  than silently composing two things that were never validated together (the fitted
+  whitening kernel/bias are specific to the default model's embedding space). 4 new
+  selftest cases: the homograph direction check reproduced for the new encoder, `rerank()`
+  never drops/adds a candidate under it either, and the `ValueError` guard.
+
+  BOOTSTRAP: `./bootstrap.sh --dev-only` succeeded fully this run (52/52 puzzles, 1,457
+  clues via 14across, no bot-wall) — reverted the smaller `substitutions.json` rebuild per
+  the standing warning before touching anything else. Installed `torch`, `transformers`,
+  and `sentence-transformers` fresh (not part of bootstrap.sh — same optional, heavy,
+  reconstructible-by-name dependency policy `embed_fit.py` already established for the
+  default encoder).
+
+  TRANSCRIPTION: picked 2026-05-15 (`data/images/2026-05-14.jpg`) as a fresh puzzle,
+  deliberately not one of the handful of dates already quoted verbatim elsewhere in this
+  file's own log (the standing DAILY.md-as-leak-vector concern flagged since 2026-08-22).
+  Read 9 across clues (1,7,8,9,10,11,13,15,17) and 12 down clues (1,2,3,4,5,6,12,14,16,18,
+  20,21) with full confidence from the image; found the printed layout places some clues'
+  enumeration and `(עפ"י <credit>)` tag BEFORE the clue's own prose text rather than after
+  it (unlike clue 1's and clue 9's unambiguous after-text placement, confirmed by a wide,
+  clean crop) — rather than guess at the ordering for the remaining clues (19 across, 22-26
+  across, one down clue), left them untranscribed and disclosed the gap, instead of
+  shipping a transcription with silently-wrong clue text. Enumerations for all 21 confident
+  clues were taken from the already-bootstrapped, sanctioned `data/answers/by_date/2026-05-15.json`
+  answer lengths (SOLVE_PROTOCOL's own validation step, not a new read), giving 0/21
+  mismatches via `build_dataset.py`.
+
+  MEASURED (executed, not assumed). `candidates.py recall` on this fresh 21-clue puzzle:
+  **0.0% (0/21)** — a real, disclosed null (this puzzle's full mechanism pool, culture and
+  retrieval included, never contains gold on any clue), which means `embed_fit.py`'s own
+  harness has nothing to rerank here (`eval --dict-only [--sts]` both correctly report
+  `recall_hit: 0`, not a misleading number). Rather than report only a zero-information
+  result, additionally measured the one clue this project has validated, previously
+  committed reference text for (2D of 2026-05-29, in `embed_fit.py`'s own selftest fixtures
+  since 2026-12-11) through the standard harness: see the state table row above for the
+  full numbers. Headline: `encoder='sts' + dict_only=True` is the FIRST configuration
+  across 5 consecutive measurements since 2026-10-29 (dict_only alone, strip_fodder,
+  whitening, and now this) to rank gold (`יחפניות`) ABOVE the real-dictionary-anagram
+  distractor (`חיפאיות`) rather than below it — `base_top1=1, rerank_top1=1, MRR
+  1.000→1.000, rank unchanged`. Also ran the comparison on the FULL real 25-candidate pool
+  (not the 2 hand-picked ones) unrestricted (no `dict_only`): both encoders still demote
+  gold off rank 1 (alephbert 1→15, sts 1→6) — sts demotes less, but `dict_only=True` is
+  what actually closes the gap to zero, consistent with 2026-12-10's own diagnosis that the
+  regression's real cause is non-dictionary corpus-tier strings competing on surface
+  overlap, not the model's architecture alone.
+
+  AUDIT (mandatory gate). Same SAFETY PROPERTY the module already established for the
+  default encoder applies to the new one: a frozen pretrained checkpoint, never fine-tuned
+  on this project's data — no held-out filter needed, none skipped. No forbidden reads:
+  2026-05-15's clue text came from the public CDN image; its enums came from the
+  already-bootstrapped, sanctioned `data/answers/by_date/` file, read only to derive
+  lengths and validate, never to generate a candidate or peek before transcribing; 2D of
+  2026-05-29's text/gold were already public, committed project knowledge (this module's
+  own selftest) before this run started. No implausible jump: this is a single-clue rank
+  flip, mechanistically explained by swapping in a model actually trained for the signal
+  being measured, not an unexplained percentage swing. Found, confirmed via `git stash` to
+  be PRE-EXISTING and unrelated (not caused by today's change), and disclosed rather than
+  silently left out: `prove.py selftest` fails on `is_homophone('כל', 'כאילו')` on the
+  unmodified chain tip too — out of scope for today's one lever, not fixed. All other 10
+  affected selftests re-run clean.
+
+  HONEST READ: a real, reproducible, mechanistically-explained positive result on the
+  smallest possible sample (n=1 recall-hit clue) — the first time this module has gotten
+  the standing residual's relative order right at all, after four straight attempts that
+  only ever changed the MAGNITUDE of the same wrong answer. Not proof the STS encoder
+  generally outperforms the default on this project's puzzles; a second recall-hit clue
+  (which requires either a puzzle where the mechanism pool already contains gold, as
+  today's fresh 2026-05-15 transcription did not, or further transcription) is the natural
+  next check before trusting this beyond the one case it was built to fix.
+
+  NOT DONE, honestly: no second recall-hit clue; the remaining 2026-05-15 across clues (19,
+  22-26) and one down clue, left untranscribed rather than guessed; `encoder='sts'` was
+  never combined with `whiten_scores` (explicitly unsupported, raises `ValueError` by
+  design); the 100+-PR backlog (only the project owner can merge — see the many standing
+  alerts above in this log); PromptBERT's own prompt-template method (2026-12-14's named
+  alternative — this run's research found a different, more direct fix instead and shipped
+  that).

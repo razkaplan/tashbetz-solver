@@ -4192,3 +4192,88 @@ after it. Concrete next step for `embed_fit.py`, if revisited: PromptBERT-style
 prompting with an MLM head, not another whitening/geometric variant — today's
 result is evidence against (not merely "untested for") the anisotropy diagnosis
 this module has carried since 2026-10-29.**
+
+## 2026-12-15
+
+Picked up directly from 2026-12-14's own named next step ("try PromptBERT's own
+prompt-template method... rather than another post-hoc geometric transform on the
+mean-pooled output") and checked it before building anything.
+
+**PromptBERT follow-up search ("PromptBERT prompt-based sentence embeddings
+template method 2024 2025").** The paper itself (Jiang et al., EMNLP 2022,
+arXiv:2201.04337) is unchanged from what's already logged here (2026-12-14): its
+own position is that static token-embedding bias and bad upper layers, not
+anisotropy, are the main cause of weak BERT sentence-embedding quality, and its
+fix is a manually- or continuously-searched fill-in-the-blank template read from
+an MLM head. **No 2024/2025 follow-up paper surfaced** — the one post-2022
+development found is the method's own GitHub repo noting an August 2023 extension
+to LLMs ("scaling_sentemb"), unrelated to this project's small-model, CPU-only
+setting. Transfer: the lead is confirmed real but exactly as costly as 2026-12-14
+already said (needs `AutoModelForMaskedLM`, not the `AutoModel` `embed_fit.py`
+currently loads, plus a template that would need validating from scratch for
+Hebrew with no existing benchmark to lean on) — not cheaper than it looked
+yesterday, so not today's pick either.
+
+**General cryptic-solving sweep ("cryptic crossword solver LLM candidate
+generation 2025 2026 definition span"), re-run per the routine's own requirement.**
+Surfaced only the same ~5-paper family logged repeatedly since 2026-08-06
+(2506.04824, 2407.08824, 2412.09012, 2406.09043, 2403.12094) — confirms
+saturation once again, nothing new to act on.
+
+**The search that actually produced today's lever: "Hebrew sentence embedding
+model huggingface AlephBERT sentence-transformers STS 2025."** Motivated by a
+question none of `embed_fit.py`'s five prior measurements (2026-10-29 through
+2026-12-14) had asked: every one of them changed WHICH text gets embedded or HOW
+the resulting vector gets post-processed, but all of them embedded with the same
+model — `biu-nlp/alephbert-base`, a masked-language-model checkpoint, used here
+only via mean-pooling, that was never trained on any semantic-similarity
+objective at all. "Anisotropy" (this module's own standing diagnosis since
+2026-10-29) and PromptBERT's counter-diagnosis (static token bias / bad upper
+layers, 2026-12-14) are both theories about WHY a model with no similarity
+training produces noisy similarity judgments; neither asks whether a model that
+DOES have that training is available.
+
+Found `imvladikon/sentence_transformers_alephbertgimmel_small` on HuggingFace.
+Checked directly rather than trusted from the name (the standing discipline this
+project applies to every external resource, e.g. the 2026-08-24 Hebrew WordNet
+check): `huggingface_hub.model_info()` confirms a complete sentence-transformers
+layout (`1_Pooling/config.json`, `sentence_bert_config.json`, `modules.json`,
+not just a bare checkpoint pretending to be one), and its README (fetched and
+read, not assumed) names its training setup directly: `MultipleNegativesRankingLoss`
+over a `MultiDatasetDataLoader` whose dataset list includes `imvladikon/stsb_he`
+(a Hebrew translation of STS-B). The card is otherwise an unfilled
+sentence-transformers template (no STS benchmark number of its own, a generic
+"see seb.sbert.net" pointer with no actual score listed) — disclosed plainly:
+this is confirmed REAL and confirmed TRAINED FOR THE RIGHT TASK, not confirmed
+GOOD. The empirical test is in DAILY.md, not here.
+
+Loaded it (`sentence-transformers` package, CPU, no auth needed — same
+reachability as the base model) and ran a held-out-safe sanity check before
+touching any puzzle data: general Hebrew synonym/antonym pairs (שמח/מאושר vs
+שמח/עצוב, מלך/שליט vs מלך/בננה) score in the right relative direction, a property
+this project's own prior measurements never found reliably in the bare
+mean-pooled default (see the 2026-10-29 finding that AlephBERT's cosine
+similarity there tracked surface/subword overlap, not meaning).
+
+**Transfer, and why this is today's lever rather than more research**: this is
+the first Hebrew resource found across SIX research passes on this module's
+underlying problem (2026-08-24/25 WordNet checks, 2026-10-29's own search,
+2026-12-11's whitening lead, 2026-12-14's PromptBERT lead, today) that is both
+reachable from this sandbox AND actually trained for the task `embed_fit.py` is
+trying to use a model for. Hebrew WordNet (2026-08-24) was real but
+wrong-shaped (synonymy, not role-category membership — a different problem,
+`culture_category_candidates`' problem, not this one). PromptBERT is
+right-shaped but needs a code change (MLM head) this run chose not to also take
+on. This model needs no architecture change at all — it is a drop-in second
+encoder — which is why it, not PromptBERT, is what got implemented and measured
+today. See DAILY.md for the result and honest caveats (n=1 recall-hit clue;
+the model card's own lack of a benchmark number means this is empirically
+tested, not credentialed, before it is trusted further).
+
+**Concrete next step, if this is revisited**: a second puzzle with a real
+recall-hit clue (today's fresh 2026-05-15 transcription had none at all — a
+0/21 mechanism-pool null, disclosed in DAILY.md, not this encoder's fault since
+a reranker cannot rerank an empty-of-gold pool) — needed before trusting
+`encoder='sts'` beyond the one residual pair it was built to fix. PromptBERT
+remains a real, larger, untaken next step if the STS-tuned model's own gains
+don't hold up on a second data point.

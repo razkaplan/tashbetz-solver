@@ -73,18 +73,46 @@ data asset; it is reconstructible from the public model id named here instead. E
 function that needs the model raises a clear, actionable RuntimeError if the packages
 are missing rather than failing obscurely.
 
-WHITENING (2026-12-14, this run's lever — see _whitening_kernel_bias()'s docstring):
-RESEARCH.md's 2026-12-11 entry named BERT-whitening as a concrete, cheap, training-
-free next step for the anagram-vs-anagram residual strip_fodder could not close.
-`whiten_scores=True` / CLI `--whiten` fits a linear re-centering+decorrelating
-transform on fillbank.json's glosses (public, not puzzle-specific — no held-out
-filter needed) and applies it to both embeddings before cosine similarity.
-Composes with dict_only/strip_fodder; a dict_only sentinel is never whitened.
+WHITENING (2026-12-14): RESEARCH.md's 2026-12-11 entry named BERT-whitening as a
+concrete, cheap, training-free next step for the anagram-vs-anagram residual
+strip_fodder could not close. `whiten_scores=True` / CLI `--whiten` fits a linear
+re-centering+decorrelating transform on fillbank.json's glosses (public, not
+puzzle-specific — no held-out filter needed) and applies it to both embeddings
+before cosine similarity. Composes with dict_only/strip_fodder; a dict_only
+sentinel is never whitened. MEASURED FLAT (DAILY.md, 2026-12-14): never changed
+the relative order of the one standing residual pair, in any configuration.
+
+STS ENCODER (2026-12-15, this run's lever — `encoder='sts'` / CLI `--sts`): every
+prior measurement here (dict_only, strip_fodder, whitening) re-scored with the SAME
+underlying signal — mean-pooled `biu-nlp/alephbert-base`, an MLM-pretrained model
+NEVER trained for semantic similarity. 2026-10-29's own docstring already named
+"anisotropy" as the suspected cause of noisy embeddings; 2026-12-14's RESEARCH.md
+entry found PromptBERT's own paper disputes that diagnosis (static token-embedding
+bias and bad upper layers, not anisotropy, per Jiang et al. 2022). Rather than keep
+patching the symptom on a model with no semantic-similarity training signal at all,
+this run's research found a DIFFERENT model that actually has one:
+`imvladikon/sentence_transformers_alephbertgimmel_small`, a sentence-transformers
+model whose own training config (fetched and read, not assumed from the model id)
+names `MultipleNegativesRankingLoss` over a dataset list that includes
+`imvladikon/stsb_he` (Hebrew STS-B) — i.e. it was actually tuned to pull semantically
+similar Hebrew sentences together, which bare AlephBERT was never asked to do.
+Confirmed reachable from this sandbox with no auth (same as the base model).
+Sanity-checked out of band (not asserted in selftest, a held-out-safe spot check
+only, see RESEARCH.md): שמח/מאושר (synonyms) scored 0.68 cosine vs. שמח/עצוב
+(antonyms) at 0.48, and מלך/שליט (synonyms) at 0.56 vs. מלך/בננה (unrelated) at
+0.42 — the right direction both times, a property bare mean-pooled AlephBERT does
+not reliably show (that is the whole "anisotropy" complaint). The model card gives
+no STS benchmark number of its own, so this is an empirical bet, not a credentialed
+one — see evalrerank() for the measured answer on this project's own data, not an
+assumption from the card. `encoder='sts'` is a separate code path (own loader, own
+cache), not a swap-in for the default model id: whiten_scores is incompatible with
+it today (the fitted kernel/bias are AlephBERT-specific) and raises ValueError
+rather than silently producing a meaningless number.
 
 CLI:
-  python3 solver/embed_fit.py score "<clue text>" <candidate> [--whiten]
-  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten]
-  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten]
+  python3 solver/embed_fit.py score "<clue text>" <candidate> [--whiten] [--sts]
+  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten] [--sts]
+  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten] [--sts]
   python3 solver/embed_fit.py selftest
 """
 import sys, os, re, json
@@ -94,6 +122,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FIN = str.maketrans('ךםןףץ', 'כמנפצ')
 MODEL_ID = 'biu-nlp/alephbert-base'
+STS_MODEL_ID = 'imvladikon/sentence_transformers_alephbertgimmel_small'
 
 
 def norm(s):
@@ -137,6 +166,34 @@ def embed(text):
         out = model(**enc)
         vec = out.last_hidden_state.mean(dim=1).squeeze(0)
     return vec
+
+
+_STS_MODEL = None
+
+
+def _load_sts():
+    """Lazy-loads the STS-tuned sentence-transformers model (see module docstring's
+    STS ENCODER section) — a separate model and cache from _load()/embed(), never the
+    same object, so the two encoders cannot be silently mixed up."""
+    global _STS_MODEL
+    if _STS_MODEL is not None:
+        return _STS_MODEL
+    try:
+        from sentence_transformers import SentenceTransformer
+    except ImportError as e:
+        raise RuntimeError(
+            "embed_fit.py's --sts/encoder='sts' path needs sentence-transformers "
+            "(pip install sentence-transformers; it pulls in torch/transformers "
+            "too). See this module's docstring.") from e
+    _STS_MODEL = SentenceTransformer(STS_MODEL_ID)
+    return _STS_MODEL
+
+
+@lru_cache(maxsize=4096)
+def embed_sts(text):
+    """STS-tuned sentence embedding for `text` (numpy array). Cached like embed()."""
+    model = _load_sts()
+    return model.encode(text, convert_to_numpy=True, show_progress_bar=False)
 
 
 WHITENING_BACKGROUND_N = 512
@@ -203,7 +260,7 @@ def whiten(vec, kernel, mu):
     return ((vec.reshape(1, -1) - mu).dot(kernel)).reshape(-1)
 
 
-def score(clue_text, candidate, fodder=None, whiten_scores=False):
+def score(clue_text, candidate, fodder=None, whiten_scores=False, encoder='alephbert'):
     """Cosine similarity between the clue's (credit-stripped) surface and one candidate
     word. Higher = more related in this model's training distribution. NOT calibrated
     against deffit.py's def_fit scale or any fixed threshold — only meaningful as a
@@ -221,7 +278,27 @@ def score(clue_text, candidate, fodder=None, whiten_scores=False):
     _whitening_kernel_bias()'s fitted transform before cosine similarity —
     see that function's docstring. False (the default) is the original,
     unwhitened behavior, unchanged. Independent of fodder/dict_only; composes
-    with either."""
+    with either, EXCEPT encoder='sts' (see below).
+
+    encoder (2026-12-15): 'alephbert' (default, unchanged) uses the original
+    mean-pooled biu-nlp/alephbert-base path. 'sts' uses the STS-tuned sentence-
+    transformers model instead (module docstring's STS ENCODER section) — a
+    different model, loaded and cached separately via embed_sts(). whiten_scores
+    is not defined for encoder='sts' (the fitted kernel/bias are AlephBERT-
+    specific) and raises ValueError rather than silently scoring something
+    meaningless."""
+    if encoder == 'sts':
+        if whiten_scores:
+            raise ValueError("whiten_scores is not defined for encoder='sts' "
+                              "(the fitted kernel/bias are AlephBERT-specific)")
+        import numpy as np
+        text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
+        a = embed_sts(text)
+        b = embed_sts(candidate)
+        denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+        return float(np.dot(a, b)) / denom if denom else 0.0
+    if encoder != 'alephbert':
+        raise ValueError(f"unknown encoder {encoder!r} (expected 'alephbert' or 'sts')")
     _, _, torch = _load()
     import torch.nn.functional as F
     text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
@@ -321,7 +398,8 @@ def _dict_priority_map():
         os.chdir(cwd)
 
 
-def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=False):
+def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=False,
+           encoder='alephbert'):
     """Stable-sorts candidate dicts (candidates.py's own shape, each with an 'answer'
     key) by embed_fit score, descending; ties preserve candidates.py's own
     mechanism-priority order. Returns NEW dicts (each carries an 'embed_fit' key);
@@ -340,7 +418,11 @@ def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=
     BERT-whitening transform. A candidate pinned to NOT_DICT_TIER_SENTINEL by
     dict_only is NOT whitened (it is a sentinel, not a real embedding score, so
     there is nothing to whiten) — composes with dict_only/strip_fodder the same
-    way strip_fodder already does."""
+    way strip_fodder already does. Not valid with encoder='sts' (score() raises).
+
+    encoder (2026-12-15): passed straight to score() — 'alephbert' (default) or
+    'sts' (module docstring's STS ENCODER section). Composes with dict_only/
+    strip_fodder the same way."""
     lexmap = _dict_priority_map() if dict_only else None
     scored = []
     for i, c in enumerate(cands):
@@ -348,7 +430,8 @@ def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=
             s = NOT_DICT_TIER_SENTINEL
         else:
             fodder = c.get('fodder') if strip_fodder else None
-            s = score(clue_text, c['answer'], fodder=fodder, whiten_scores=whiten_scores)
+            s = score(clue_text, c['answer'], fodder=fodder, whiten_scores=whiten_scores,
+                       encoder=encoder)
         scored.append((s, i, c))
     scored.sort(key=lambda x: (-x[0], x[1]))
     out = []
@@ -372,7 +455,7 @@ NON_RETRIEVAL_MECHANISMS = {
 # gold is used only to SCORE the outcome after generation, never to generate.
 # ---------------------------------------------------------------------------
 def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder=False,
-                whiten_scores=False):
+                whiten_scores=False, encoder='alephbert'):
     sys.path.insert(0, HERE)
     import candidates as cand_mod
 
@@ -396,7 +479,8 @@ def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder
             continue
         recall_hit += 1
         reranked = rerank(r['clue_text'], cands, dict_only=dict_only,
-                           strip_fodder=strip_fodder, whiten_scores=whiten_scores)
+                           strip_fodder=strip_fodder, whiten_scores=whiten_scores,
+                           encoder=encoder)
         re_rank = [c['answer'] for c in reranked].index(gold) + 1
         base_top1 += base_rank == 1
         rerank_top1 += re_rank == 1
@@ -598,6 +682,31 @@ def selftest():
     finally:
         cand_mod.lex = orig_lex
 
+    print("--- encoder='sts': a separate model/cache from the default path, and "
+          "reproduces the same homograph direction as the AlephBERT default (not "
+          "asserting the two AGREE on every case — only that both show SOME "
+          "semantic sensitivity here, per RESEARCH.md's sanity check) ---")
+    s_match_sts = score('מי שרה בבוקר', 'שרה', encoder='sts')
+    s_other_sts = score('מי שרה בבוקר', 'שולחן', encoder='sts')
+    print(f'  sim(clue, שרה)={s_match_sts:.3f}  sim(clue, שולחן)={s_other_sts:.3f} '
+          f'(expected שרה higher)')
+    ok &= s_match_sts > s_other_sts
+    out_sts = rerank('מי שרה בבוקר', cands, encoder='sts')
+    same_set_sts = {c['answer'] for c in cands} == {c['answer'] for c in out_sts}
+    print(f'  rerank(encoder=\'sts\'): first={out_sts[0]["answer"]!r} (expected שרה), '
+          f'same answer set and count: {same_set_sts and len(cands) == len(out_sts)} '
+          f'(expected True)')
+    ok &= out_sts[0]['answer'] == 'שרה' and same_set_sts and len(cands) == len(out_sts)
+    print("--- encoder='sts' + whiten_scores: not defined, raises rather than "
+          "silently scoring something meaningless ---")
+    raised = False
+    try:
+        score('מי שרה בבוקר', 'שרה', encoder='sts', whiten_scores=True)
+    except ValueError:
+        raised = True
+    print(f'  raised ValueError: {raised} (expected True)')
+    ok &= raised
+
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok
 
@@ -609,28 +718,32 @@ def main():
     cmd = sys.argv[1]
     if cmd == 'score':
         whiten_scores = '--whiten' in sys.argv
-        rest = [a for a in sys.argv[2:] if a != '--whiten']
-        print(f'{score(rest[0], norm(rest[1]), whiten_scores=whiten_scores):.4f}')
+        encoder = 'sts' if '--sts' in sys.argv else 'alephbert'
+        rest = [a for a in sys.argv[2:] if a not in ('--whiten', '--sts')]
+        print(f'{score(rest[0], norm(rest[1]), whiten_scores=whiten_scores, encoder=encoder):.4f}')
     elif cmd == 'rerank':
         whiten_scores = '--whiten' in sys.argv
-        rest = [a for a in sys.argv[2:] if a != '--whiten']
+        encoder = 'sts' if '--sts' in sys.argv else 'alephbert'
+        rest = [a for a in sys.argv[2:] if a not in ('--whiten', '--sts')]
         clue = rest[0]
         cands = [{'answer': norm(c), 'mechanism': 'cli', 'fodder': None}
                   for c in rest[1:]]
-        for c in rerank(clue, cands, whiten_scores=whiten_scores):
+        for c in rerank(clue, cands, whiten_scores=whiten_scores, encoder=encoder):
             print(f'{c["embed_fit"]:.4f}\t{c["answer"]}')
     elif cmd == 'eval':
-        flags = {'--dict-only', '--strip-fodder', '--whiten'}
+        flags = {'--dict-only', '--strip-fodder', '--whiten', '--sts'}
         rest = [a for a in sys.argv[2:] if a not in flags]
         dict_only = '--dict-only' in sys.argv[2:]
         strip_fodder = '--strip-fodder' in sys.argv[2:]
         whiten_scores = '--whiten' in sys.argv[2:]
+        encoder = 'sts' if '--sts' in sys.argv[2:] else 'alephbert'
         path = rest[0]
         split = rest[1] if len(rest) > 1 else None
         res = evalrerank(path, split, dict_only=dict_only, strip_fodder=strip_fodder,
-                          whiten_scores=whiten_scores)
+                          whiten_scores=whiten_scores, encoder=encoder)
         print(f"total clues: {res['total']}   recall_hit: {res['recall_hit']}"
-              f"   dict_only={dict_only}   strip_fodder={strip_fodder}   whiten={whiten_scores}")
+              f"   dict_only={dict_only}   strip_fodder={strip_fodder}   whiten={whiten_scores}"
+              f"   encoder={encoder}")
         print(f"base_top1: {res['base_top1']}   rerank_top1: {res['rerank_top1']}")
         print(f"base_mrr: {res['base_mrr']:.3f}   rerank_mrr: {res['rerank_mrr']:.3f}")
         print(f"moved_up: {res['moved_up']}   moved_down: {res['moved_down']}   "
