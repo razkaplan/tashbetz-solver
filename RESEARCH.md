@@ -4277,3 +4277,46 @@ a reranker cannot rerank an empty-of-gold pool) — needed before trusting
 `encoder='sts'` beyond the one residual pair it was built to fix. PromptBERT
 remains a real, larger, untaken next step if the STS-tuned model's own gains
 don't hold up on a second data point.
+
+## 2026-12-16: short-text pooling sweep (closing the second-data-point gap directly, not via research)
+
+Today's lever was reached mostly through transcription + measurement, not research — see
+DAILY.md for the full account (two fresh dev puzzles transcribed, one broke a 0%-recall
+streak with 2 genuine mechanical-anagram hits, used to re-measure `embed_fit.py`'s
+`encoder='sts'` against a second independent data point: `sts` alone is the worst of four
+configurations tried, `sts + dict_only=True` is the best — a scoped, not blanket,
+confirmation of 2026-12-15's lead).
+
+One targeted search this run, picking up 2026-12-11's own named untried lead ("short-text
+pooling, not text selection" — i.e. a fix to HOW a sentence's token embeddings get
+combined into one vector, as distinct from every fix tried 2026-10-29 through 2026-12-15,
+all of which changed WHICH text or WHICH model, never the pooling function itself):
+**"sentence embedding short text pooling SIF weighted average 2024 2025 improve short
+query similarity."**
+
+Surfaced almost entirely foundational SIF-era work (Arora et al.'s smoothed-inverse-
+frequency weighted average + top-principal-component removal, and several 2016-2020
+short-text/tweet-embedding papers building on it) — all well-trodden ground, nothing
+this project hasn't effectively already tried in spirit (mean-pooling IS a special case
+of weighted averaging with uniform weights; `embed_fit.py`'s existing `strip_fodder`,
+2026-12-11, already falsified one hypothesis about which TOKENS should count less).
+
+One partially-relevant 2024 hit: **arXiv:2408.08073, "Extracting Sentence Embeddings from
+Pretrained Transformer Models."** A survey/overview paper, not a new method — it catalogs
+existing pooling and extraction strategies (CLS, mean, max, weighted-layer combinations)
+rather than proposing one that would transfer here. Read its abstract and table of
+contents (not the full paper, given the modest signal); no SIF-beating or
+short-text-specific 2024/2025 technique named that this project doesn't already
+effectively cover via mean-pooling + the dict_only gate.
+
+**Transfer: weak.** No actionable, novel short-text pooling fix surfaced — the search
+mostly confirms SIF-style reweighting is old and well-known rather than pointing at
+something new to try. The honest reframe: 2026-12-11's own "falsified, not just untested"
+framing for strip_fodder suggests the anagram-vs-anagram residual may not be a pooling
+problem at all, but a model-capacity one (can ANY embedding, however pooled, distinguish
+two real dictionary words built from the identical letter multiset, when the clue's own
+text gives no semantic lean toward either?) — worth asking directly before another pooling
+variant, not assuming the answer is "pool differently." Not attempted today (would need a
+clue where the two tied candidates are NOT anagrams of each other, to separate "the
+candidates are indistinguishable by meaning" from "the pooling washes out a real
+difference") — a concrete next step if this module is revisited again.
