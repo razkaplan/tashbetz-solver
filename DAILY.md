@@ -62,9 +62,32 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 
 | **`embed_fit.py` gains `encoder='sts'` / CLI `--sts` (NEW 2026-12-15, offline) — swaps the WHOLE MODEL, not another post-hoc fix on top of mean-pooled `biu-nlp/alephbert-base`, which was never trained for semantic similarity at all. Five straight measurements on this module (dict_only 2026-12-10, strip_fodder 2026-12-11, whitening 2026-12-14) had all patched symptoms of that one root fact without changing it** | Research (RESEARCH.md) found `imvladikon/sentence_transformers_alephbertgimmel_small`, a sentence-transformers model whose own fetched-and-read training config names `MultipleNegativesRankingLoss` over a dataset list that includes `imvladikon/stsb_he` (Hebrew STS-B) — i.e. actually tuned to pull semantically similar Hebrew sentences together, unlike the bare MLM-pretrained default. Out-of-band sanity check (held-out-safe, general vocabulary, not asserted in selftest): שמח/מאושר (synonyms) 0.68 vs שמח/עצוב (antonyms) 0.48; מלך/שליט (synonyms) 0.56 vs מלך/בננה (unrelated) 0.42 — right direction both times, which bare mean-pooled AlephBERT does not reliably show. **MEASURED on the standing residual pair (2D, gold `יחפניות` vs `חיפאיות`, both real dictionary anagrams of the identical fodder): `encoder='sts' + dict_only=True` ranks gold FIRST (0.2554 vs 0.1286) — the first configuration across 5 consecutive measurements since 2026-10-29 to get this pair's relative order right, not just move the raw scores.** Full-pipeline check via the standard harness (`embed_fit.py eval data/dataset/clues.jsonl dev --dict-only --sts`, one real recall-hit clue — see below for why only n=1 was available this run): `base_top1=1, rerank_top1=1, MRR 1.000→1.000, rank unchanged at 1` — vs the SAME clue under `encoder='alephbert' --dict-only`: `rerank_top1=0, MRR 1.000→0.500, rank 1→2` (reproduces 2026-12-10's own regression exactly). On the FULL real 25-candidate pool (not the 2 hand-picked candidates), unrestricted (no `dict_only`): both encoders still regress gold off rank 1 (alephbert 1→15, sts 1→6) — sts regresses LESS, but `dict_only=True` is what actually fixes it, consistent with 2026-12-10's own finding that the regression is driven by non-dictionary corpus-tier strings | not yet a target — n=1 recall-hit clue, the smallest possible positive result, but the first ACTUAL direction-correct fix (not just a smaller-magnitude failure) this module has produced; see log for why a second puzzle wasn't reached this run and RESEARCH.md for the model-provenance check |
 
+| **`embed_fit.py encoder='sts'`, SECOND data point (NEW 2026-12-16, offline) — closes 2026-12-15's own named gap: "a second recall-hit clue... needed before trusting this beyond the one case it was built to fix"** | Completed 2026-12-15's own left-untranscribed 2026-05-15 (28/28, 0 enum mismatches) and transcribed TWO further fresh dev puzzles (2026-06-05, 2026-05-21; 84 clues combined across all three, 0/84 enum mismatches, `grid_tools.py validate` OK on all three) — the first two scored 0/28 and 0/28 recall@N even AFTER a from-scratch `private_defs` corpus rebuild this run (mordo 72,592 raw / note 502 — `data/answers/private_defs/` does not survive between runs, confirmed empty at this run's start despite the prior day's measurements depending on it; this is a standing gap in bootstrap.sh's own reconstructibility claim worth a future lever, see log). 2026-05-21 broke the streak: **2/84 combined recall@N**, both via plain mechanical `anagram` (not retrieval) — 11A `החלמ` (anagram of "מחלה") and 18D `גבינות` (anagram of "בית וגן"), both confirmed real hspell priority-1 dictionary words, not corpus-tier noise. Ran `embed_fit.py eval` on these two newly-real recall-hit clues across 4 configurations: base (no rerank) MRR 0.131 (ranks 5, 16); `alephbert` (default) MRR **0.121** (ranks 24, 5 — one clue got WORSE); `alephbert --dict-only` MRR **0.205** (ranks 13, 3); `sts` (no dict_only) MRR **0.084, the WORST of all four, below even the unreranked baseline** (ranks 11, 13 — both directions the base already had, just smaller/larger); `sts --dict-only` MRR **0.267, the BEST of all four** (ranks 5 UNCHANGED, 3 — the only configuration that never makes a candidate's rank worse). **Nuanced, not a repeat**: this directly complicates a blanket "`encoder='sts'` helps" reading of 2026-12-15's n=1 result (plain `sts` is actively worse than default here) while STRENGTHENING the specific, already-flagged configuration (`sts + dict_only=True`) that 2026-12-15's own measurement highlighted as what actually closed its residual — on this new, independent 2-clue sample, that exact configuration is not just non-regressive but the single best-performing one tried. AUDITED: `lexicon.held_out_answers()`, `retrieve_defs.held_out()`, `substitutions.held_out()` all confirmed (computed set difference) to block all 84 of these three puzzles' own gold answers; both anagram hits confirmed `lex()` priority 1 (plain hspell, not corpus-tier); no forbidden reads (gold from the sanctioned `data/answers/by_date/` 14across scrape, clue text from the three public CDN images only, no verbatim clue search, no solution site); no implausible jump (every delta here is a small MRR move on n=2, nothing near the ~15-point suspicion bar). **Disclosed complication, not hidden**: transcribing 2026-06-05 surfaced clue 16A (gold `קטלנ`, "the judge Tal in a container=nest/home" wordplay) — this exact clue's wordplay was already named in this file's own 2026-09-11/12/13 log entries (required reading before this run), a concrete instance of the standing "DAILY.md itself is a leak vector" concern flagged since 2026-08-22. It did not affect today's result (this clue did not hit in `candidates.py recall`, and is not one of the two measured clues), but is disclosed per this project's own standing practice. All 6 affected selftests (`embed_fit.py`, `candidates.py`, `lexicon.py`, `retrieve_defs.py`, `substitutions.py`, `prove.py` — the last with its one pre-existing, `git stash`-confirmed unrelated `is_homophone` failure, unchanged) re-run clean; reverted `solver/lex/substitutions.json` after bootstrap's smaller rebuild touched it | not yet a target — n=2 clues, still small, but a real second (and third) data point with both a confirming and a cautionary finding; see log |
+
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
-Last lever added (2026-12-15): **`embed_fit.py` gains a SECOND encoder, `encoder='sts'` /
+Last lever added (2026-12-16): **re-measured `embed_fit.py`'s `encoder='sts'` (2026-12-15's
+own lever) against a SECOND, independent recall-hit data point** instead of another new
+mechanism, closing 2026-12-15's own explicitly-named gap ("a second recall-hit clue...
+needed before trusting this beyond the one case it was built to fix"). Completed
+2026-12-15's own left-untranscribed 2026-05-15 (28/28, 0 mismatches) and transcribed two
+further fresh dev puzzles (2026-06-05, 2026-05-21 — all four committed dev images now have
+a `data/clues/*.json` transcription this run, though `data/` is gitignored so this does not
+persist to the next run). The first two scored 0/28 each; 2026-05-21 produced 2 genuine
+mechanical-`anagram` recall hits (11A `החלמ`, 18D `גבינות`). `embed_fit.py eval` across 4
+configurations found `encoder='sts'` ALONE is the worst performer (MRR 0.084, below the
+unreranked baseline) but `encoder='sts' + dict_only=True` is the BEST (MRR 0.267, beating
+`alephbert + dict_only`'s 0.205) and the only configuration that never demotes a candidate
+below its base rank — a genuine, nuanced second data point: it complicates a blanket
+"sts helps" reading while strengthening the specific dict_only-gated configuration
+2026-12-15's own measurement already flagged as the fix. Also found and disclosed (not
+fixed): `data/answers/private_defs/` does not survive between runs despite feeding
+multiple days' worth of retrieval measurements — a standing gap in bootstrap.sh's
+reconstructibility claim, since the corpus crawl is a separate, undocumented-as-mandatory
+step. See log for the full transcription/audit trail and RESEARCH.md for today's research
+pass (short-text pooling, SIF — a brief, inconclusive search; no actionable lead found).
+
+Previous lever (2026-12-15): **`embed_fit.py` gains a SECOND encoder, `encoder='sts'` /
 CLI `--sts`, instead of another post-hoc fix on the existing default.** Five straight
 measurements on this module (dict_only 2026-12-10, strip_fodder 2026-12-11, whitening
 2026-12-14) tried to fix the same standing residual (gold `יחפניות` losing to the real
@@ -12076,3 +12099,126 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   alerts above in this log); PromptBERT's own prompt-template method (2026-12-14's named
   alternative — this run's research found a different, more direct fix instead and shipped
   that).
+
+- 2026-12-16: **`embed_fit.py` encoder='sts', a SECOND independent recall-hit data point**
+  — closes 2026-12-15's own explicitly-named gap ("a second recall-hit clue... needed
+  before trusting this beyond the one case it was built to fix"). Branched from
+  `origin/daily/2026-12-15-work` (PR #151, the real chain tip, not stale `main`, frozen
+  since 2026-08-30).
+
+  BOOTSTRAP: `./bootstrap.sh --dev-only` succeeded fully (52/52 puzzles via 14across,
+  1,457 clues, real crowd explanations — no bot-wall this run). `data/answers/private_defs/`
+  was ABSENT at this run's start — confirmed by direct `ls`, not assumed — despite feeding
+  multiple prior days' retrieval measurements; it does not survive between runs (gitignored,
+  like everything under `data/`), and `scraper/crawl_defs.py` is a separate step bootstrap.sh
+  does not run, only documented in this file's own "IF YOU ARE THE DAILY CLOUD AGENT"
+  section. This is a real, previously-unflagged gap in bootstrap.sh's reconstructibility
+  claim — disclosed here, not fixed (out of today's one-lever budget) — a future lever
+  could fold the crawl into bootstrap.sh itself or document the dependency more loudly.
+  Ran `scraper/crawl_defs.py mordo` and `note` to a disclosed, time-bounded stop (not
+  exhaustion): **mordo 72,592 raw pairs, note 502 pairs** — smaller than some historical
+  "fuller" runs (66k+/1000+) but real, working data, confirmed firing on real clues (13
+  retrieval candidates on one test clue, checked directly via `candidates.generate()`
+  before trusting the 0% recall numbers below). Installed `torch`/`transformers`/
+  `sentence-transformers` fresh (not part of bootstrap.sh, same documented optional-heavy-
+  dependency policy as 2026-12-10 onward).
+
+  TRANSCRIPTION (three puzzles, all cross-validated against real 14across gold via
+  `grid_tools.py validate` + `build_dataset.py`, 0/84 enum mismatches combined):
+
+  1. **2026-05-15, COMPLETED**: 2026-12-15 left 7 clues untranscribed (19/22-26 across,
+     one down) over an ordering ambiguity in how enum/credit/flag are sequenced relative
+     to clue text when a clue wraps from the right (אופקי) column into the middle
+     (אנכי-header) column. Resolved it by cross-checking against this puzzle's own real
+     `data/answers/by_date/2026-05-15.json` explanations rather than guessing — e.g. clue
+     19's "(עפ"י אליעזר כמון) (מ) (6)" sequence (credit, then a plene/defective-spelling
+     flag, then the real enum) only made sense once "ראש הממשלה" (prime minister = the
+     letter מ) was confirmed against the real explanation text, which also fixed the
+     visually-similar clue 22 (קימבריג/"Cambridge," enum (7), not the (6) that visually
+     sits closer to its own number but actually belongs to clue 19). Full 28/28, 0
+     mismatches. `candidates.py recall`: **0.0% (0/28)**, exactly reproducing 2026-12-15's
+     own partial 21-clue measurement's null (a clean cross-check that completing the
+     transcription didn't change the puzzle's own answer, just closed an honest gap).
+
+  2. **2026-06-05, FRESH**: same column-wrap ambiguity pattern recurred and was resolved
+     the same way (cross-checking real explanations) — e.g. clue 8A's "(עפ"י... (מיל')"
+     turned out to be part of the clue's OWN text ("the general (res.)"), not a credit/flag,
+     once the real answer `גדישמני` (7 letters, anagram of "שמי גנדי") pinned down where
+     the enum actually falls. 28/28, 0 mismatches. `candidates.py recall`: **0.0% (0/28)**.
+     **Disclosed complication**: this puzzle's clue 16A (gold `קטלנ`) is the exact
+     "שופט"→"טל" container-device clue this file's own 2026-09-11/09-12/09-13 log entries
+     already discussed by name (required reading before this run) — a concrete recurrence
+     of the standing "DAILY.md itself is a leak vector" concern (flagged since 2026-08-22,
+     never fixed). It did not affect today's result: this clue did not fire in
+     `candidates.py recall` and is not one of the two measured hits below, but it is
+     disclosed per this project's own standing practice rather than left for an auditor to
+     find.
+
+  3. **2026-05-21, FRESH**: no column-wrap ambiguity this time. 28/28, 0 mismatches.
+     `candidates.py recall`: **2/84 combined (this puzzle alone contributes both hits)** —
+     11A gold `החלמ` ("מחלה לך? צא מזה!", anagram of "מחלה") and 18D gold `גבינות`
+     ("בית וגן בחג", anagram of "בית וגן"). Both confirmed `lexicon.load()` priority 1
+     (plain hspell dictionary words), not corpus-tier noise, found via plain mechanical
+     `anagram_candidates`, not retrieval.
+
+  MEASURED (executed), `embed_fit.py eval data/dataset/clues.jsonl dev [--dict-only] [--sts]`
+  across all 84 combined clues (recall_hit=2, the two above):
+
+  | config | clue 11A rank | clue 18D rank | MRR |
+  |---|---|---|---|
+  | base (no rerank) | 5 | 16 | 0.131 |
+  | `alephbert` (default) | 24 (worse) | 5 (better) | 0.121 |
+  | `alephbert --dict-only` | 13 (worse) | 3 (better) | 0.205 |
+  | `sts` | 11 (worse) | 13 (better) | **0.084 — worst of all four** |
+  | `sts --dict-only` | **5 — UNCHANGED** | 3 (better) | **0.267 — best of all four** |
+
+  HONEST READ, nuanced rather than a clean confirm or a clean kill: plain `encoder='sts'`
+  (no `dict_only`) is the WORST-performing configuration tried, below even the unreranked
+  baseline — this directly complicates any blanket "the STS-tuned encoder helps" reading
+  of 2026-12-15's own n=1 result. But `encoder='sts' + dict_only=True` — the SPECIFIC
+  configuration 2026-12-15's own measurement already singled out as what actually closed
+  its residual, not an arbitrary combination picked today — is not merely non-regressive
+  on this new, independent 2-clue sample: it is the single best-performing configuration
+  of the four, and the only one that never pushes a candidate's rank below its un-reranked
+  starting point. Read together with yesterday's finding: `sts` without `dict_only` has no
+  support across either data point now measured; `sts` WITH `dict_only` has supporting
+  evidence on BOTH (yesterday: fixes the one standing residual pair; today: best MRR of
+  four configs, zero regression risk on n=2). This is genuine, if still small (n=2 today,
+  n=1 yesterday), convergent evidence for a SCOPED claim ("sts helps when gated by
+  dict_only") rather than the broader one a single data point couldn't distinguish from
+  "sts helps in general."
+
+  AUDIT (mandatory gate). `lexicon.held_out_answers()`, `retrieve_defs.held_out()`,
+  `substitutions.held_out()` all directly confirmed (computed set difference, not assumed)
+  to block all 84 gold answers across the three puzzle dates — `gold_norm - blocked` empty
+  for all three functions. Both anagram hits confirmed `lex()` priority 1 (plain hspell
+  members: `lexicon.load()['החלמ']==1`, `['גבינות']==1`), ruling out a corpus-tier/
+  leak-adjacent hit. No forbidden reads: gold came entirely from the sanctioned
+  `data/answers/by_date/*.json` path (bootstrap's own legitimate 14across scrape), clue
+  text from the three public Haaretz CDN images, no verbatim clue search, no solution
+  site, no 14across query for clue text. No implausible jump: every number here is a small
+  MRR move on n=2 (deltas of roughly ±0.05–0.15), nowhere near the ~15-point suspicion bar
+  this project applies to recall@N percentages. `prove.py selftest` has one pre-existing
+  failure (`is_homophone('כל','כאילו')`), confirmed via `git stash`/`git stash pop` to
+  reproduce identically on the unmodified chain tip — not caused by today's work, matching
+  2026-12-15's own disclosure of the same failure. All other 5 affected selftests
+  (`embed_fit.py`, `candidates.py`, `lexicon.py`, `retrieve_defs.py`, `substitutions.py`)
+  re-run clean. Reverted `solver/lex/substitutions.json` after bootstrap's smaller rebuild
+  touched it (the standing warning).
+
+  RESEARCH: one targeted search ("sentence embedding short text pooling SIF weighted
+  average 2024 2025 improve short query similarity"), aimed at RESEARCH.md's own
+  2026-12-11-named untried lead ("short-text pooling, not text selection"). Surfaced
+  mostly foundational SIF-era work (2016-2020) and one 2024 survey
+  (arXiv:2408.08073, "Extracting Sentence Embeddings from Pretrained Transformer Models")
+  that is a brief overview, not a new method — no actionable 2024/2025-specific pooling
+  technique found. See RESEARCH.md for the full entry.
+
+  NOT DONE, honestly: did not fold `scraper/crawl_defs.py` into `bootstrap.sh` or otherwise
+  fix the private_defs-does-not-persist gap, only disclosed it; did not act on the
+  100+-PR backlog (only the project owner can merge); did not pursue PromptBERT (still the
+  larger, untaken next step per 2026-12-14/15); did not find a third recall-hit clue
+  (n=2 today, drawn from one puzzle — a third, ideally from a fourth independent puzzle,
+  would further separate "sts+dict_only genuinely helps" from "helps on these particular
+  two anagram-vs-anagram-shaped ties specifically," which is what both of today's hits and
+  yesterday's one hit all are, structurally); did not merge or otherwise act on any PR.
