@@ -4320,3 +4320,43 @@ variant, not assuming the answer is "pool differently." Not attempted today (wou
 clue where the two tied candidates are NOT anagrams of each other, to separate "the
 candidates are indistinguishable by meaning" from "the pooling washes out a real
 difference") — a concrete next step if this module is revisited again.
+
+## 2026-12-17: general candidate-generation/definition-fit sweep, one genuinely new citation
+
+Two searches this run. First, the standing general sweep ("cryptic crossword candidate
+generation definition fit anagram disambiguation 2025 2026 arxiv"): surfaced only the
+same long-established family already logged dozens of times since 2026-08-06
+(2103.01242 Cryptonite, 2104.08620 Rozner et al., 2412.09012 "What Makes Cryptic
+Crosswords Challenging for LLMs?") — confirms saturation again, nothing new or buildable
+here.
+
+One genuinely new citation, found via the same search and checked directly rather than
+taken on the title alone: **"The Illusion of Insight in Reasoning Models"** (d'Aliberti
+& Horta Ribeiro, arXiv:2601.00514, submitted Jan 2026, since published at ACL 2026
+Findings). Fetched the abstract and skimmed the structure directly — this is NOT a
+cryptic-crossword-solving paper; cryptic crosswords are one of three evaluation domains
+(alongside math and Rush Hour puzzles) used to study a different question: across 11M+
+reasoning traces from GRPO-tuned Qwen2.5/Llama models, the paper finds that mid-reasoning
+"wait, let me re-evaluate" style shifts are **symptoms of unstable inference, not a real
+self-correction mechanism** — a model that says it is reconsidering is not reliably more
+likely to land on the right answer than one that doesn't.
+
+**Honest judgment on transfer**: this does not hand this project a new technique to
+implement — it is not a candidate generator, a definition-fit scorer, or a Hebrew-NLP
+resource. What it DOES do is independently corroborate, from a completely different
+research direction (RL-tuned reasoning-trace analysis, not cryptic-crossword literature
+at all), the exact design choice this project made in 2026-07-28 and hardened in
+SOLVE_PROTOCOL.md's PROOF GATE (v16): self-reported confidence language — whether
+phrased as a 0.0-1.0 confidence score or as an in-context "wait, actually..." — is not
+trustworthy evidence of correctness on its own, and this project already does not rely
+on it alone (every commit requires an executable `prove.py` assertion, not a persuasive
+rationale). No action taken on this finding beyond recording it: it is confirmation of a
+standing decision, not a new lever.
+
+Also checked, prompted by the same search's other hit: the paper's cryptic-crossword
+system prompt (visible in its appendix) walks a model through listing candidate devices
+(anagram, hidden, charade, ...), rejecting those lacking a matching indicator, checking
+letter accounting and enumeration, then choosing among survivors — structurally close to
+what `candidates.py` + `prove.py` already do mechanically rather than via a single
+prompt, so this is reassurance the project's existing shape is reasonable, not a new
+design to adopt.
