@@ -4360,3 +4360,74 @@ letter accounting and enumeration, then choosing among survivors — structurall
 what `candidates.py` + `prove.py` already do mechanically rather than via a single
 prompt, so this is reassurance the project's existing shape is reasonable, not a new
 design to adopt.
+
+## 2026-12-18
+
+Three searches this run: a general candidate-generation/definition-fit sweep (to check
+whether the long-standing saturation has broken), a Hebrew-morphology check, and —
+because the general sweep surfaced it — a deeper look at a specific late-2026 paper
+whose critique lands directly on this project's own `prove.py` design.
+
+**"Darmok: Championship Cryptic Crossword Solving via Constraint Tightening and
+Resilient Orchestration"** (Chatterjee, arXiv:2611.13557, Nov 2026) — found via a
+general search and independently corroborated by a UT Austin press item
+(cs.utexas.edu/news/2026/cryptic-conquest-ut-ai-beats-crossword-grandmasters) describing
+the same system winning the 2026 Times Crossword Championship. Two different retrieval
+paths gave two different pictures, disclosed honestly rather than merged into one
+confident claim: the paper's own **abstract** (fetched directly via WebFetch) describes
+only the headline result (all 7 championship puzzles solved error-free, final round
+6m52s) and a three-model cross-checking architecture — it does NOT mention candidate
+generation, ensemble diversity, or proof-verification coverage in the abstract text
+itself. A **general-purpose web search's synthesized summary** of the same paper (not
+the primary text — the PDF came back as an unparsiable binary stream, flagged rather
+than silently worked around) separately reported a specific critique: that the paper
+audits the open-source implementation of Andrews & Witteveen's
+`proof()`-as-executable-Python verifier (arXiv:2407.08824 / 2506.04824, already logged
+here repeatedly since 2026-08) and finds selecting-by-verified-proof alone solves only
+28/200 clues (14.0%), while an unverified proposal-FREQUENCY baseline solves 56/200
+(28.0%) — and that the verifier's fixed DSL of operators rejects a true answer outright
+whenever a valid clue's wordplay uses a device the DSL does not enumerate.
+
+**Flagged, not fully verified**: I could not confirm the 28/200 vs 56/200 figures or the
+"fixed DSL rejects true answers outside its enumeration" claim against Darmok's own
+primary text (only the abstract was readable; the PDF was binary garbage to WebFetch).
+This project's own 2026-08-25 entry already warns against trusting a search summary of
+a paper over the primary source, so this finding is reported as **secondary-sourced and
+unverified**, not as an established fact — a future run with better PDF access should
+confirm it directly before leaning on the exact numbers.
+
+**Why it matters anyway, even unverified**: the *qualitative* claim — a fixed-operator
+symbolic verifier structurally cannot certify a correct answer whose wordplay needs an
+operator outside its enumeration, so verified-only selection can lose to a cruder
+frequency signal — is not a new idea to this project; it is a direct structural analogue
+of `solver/prove.py`'s own PROOF GATE, which likewise has a fixed, enumerated set of
+assertions (`is_anagram`, `is_reversal`, `is_container`, `is_hidden`, `means`,
+`word_order`, `has_length`, `is_word`, `concat`). **Transfer: real, but not actioned
+today** — this is a genuine, previously-undocumented risk to flag for the candidate-
+generation queue (today's stated priority): as `candidates.py` grows new mechanisms
+(container, charade, abbreviation, gematria, homophone, segment — all added since this
+research log's last entry, per DAILY.md's lever queue), each one needs a matching
+`prove.py` assertion verb or its correct candidates can never be *committed* even when
+generated, silently capping recall at whatever the DSL already covers. Not implemented
+today (would mean auditing `prove.py`'s assertion coverage against every mechanism
+`candidates.py` now has, a bigger-than-one-lever task) — named here as a concrete next
+research-informed lever rather than acted on, consistent with "one lever per run."
+
+**Hebrew morphology, re-checked**: turned up `dicta-il/dictabert-lex` (via an Elastic
+Hebrew-lemmatization blog post), a HuggingFace lemmatizer model from Dicta, not
+previously logged here. **Transfer: plausible but unconfirmed** — it is a lemmatizer
+(inflected form -> dictionary headword), which could in principle extend
+`lexicon.py`/`hwdb`'s coverage the way 2026-09-20's `hebrew-words-db` find did, but
+nothing today confirms it is reachable from this sandbox or better than the already-
+wired `hwdb` wordlist; not fetched or tested this run, flagged for a future pass if
+lexicon coverage becomes the active lever again.
+
+**This run's actual lever** (see DAILY.md): rather than another literature pass on the
+same saturated candidate-generation search, used the research above only as context and
+spent the run on two fresh, independent, grid-validated transcriptions (2026-05-29 and a
+new puzzle, 2026-06-05) to generalization-test `embed_fit.py`'s standing `sts +
+dict_only` fix beyond the one anagram-vs-anagram pair it has been validated on three
+times. Honest negative-ish finding: both of today's two retrieval-mechanism recall hits
+are named entities outside `dict_only`'s priority-1-dictionary scope, so the gate leaves
+them completely untouched (unchanged rank, by construction) rather than helping OR
+hurting them — a real scoping gap in the existing fix's coverage, not a new regression.
