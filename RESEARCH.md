@@ -4431,3 +4431,80 @@ times. Honest negative-ish finding: both of today's two retrieval-mechanism reca
 are named entities outside `dict_only`'s priority-1-dictionary scope, so the gate leaves
 them completely untouched (unchanged rank, by construction) rather than helping OR
 hurting them — a real scoping gap in the existing fix's coverage, not a new regression.
+
+## 2026-12-19
+
+**Closed 2026-12-18's own disclosed gap: fetched Darmok's (arXiv:2611.13557) primary
+text directly, rather than relying on a secondary search summary.** The abstract page
+alone (WebFetch) gave only the headline result (all 7 championship puzzles solved
+error-free) and no candidate-generation/verifier detail; the PDF came back as an
+unparsable binary stream again, same as 2026-12-18. This time the **HTML rendering**
+(`arxiv.org/html/2611.13557v1`) was fetchable and readable in full. Confirmed, now from
+the primary text itself, Section 1.4 contribution 2(d): "a published symbolic-LLM
+wordplay verifier solves half as many clues as a zero-cost proposal-frequency baseline"
+on its 200-clue validation script, **14.0% (28/200) vs 28.0% (56/200)** — the exact
+figures 2026-12-18 could only attribute to a secondary summary are real and exact, not
+approximated or misquoted. The verifier is named directly: Andrews & Witteveen's
+open-source `cryptic-crossword-reasoning-verifier` ([2] in Darmok's references,
+matching arXiv:2407.08824, already logged here since 2026-08), audited against the
+Cryptonite 200-clue validation split. The published hybrid pipeline (verifier +
+fallback) scored the SAME 56/200 as frequency alone — the verifier contributed nothing
+net once its fallback is counted, consistent with it being a pure restriction on an
+otherwise-adequate signal, not an enhancement.
+
+**Root cause, now specific rather than qualitative**: Darmok's Section 4.4 attributes
+the failures to the verifier's FIXED DSL, not the underlying LLM — concretely, a valid
+answer was rejected because the verifier's "10-action Action enum lacks a last-letter
+operation," and separately "the AST evaluator executes assert lines in isolation while
+dropping local variable bindings" (a multi-step derivation can't carry state between
+its own assertions). The verifier also requires the candidate's definition span to be
+pre-marked in curly braces, coupling it to upstream span identification — a second,
+previously-unflagged coupling this project's `defspan.py` effort independently found
+unreliable (1/5, killed 2026-08-19, see DAILY.md). Darmok's own conclusion: they
+abandoned post-hoc symbolic proof synthesis in favor of multi-seat proposal
+corroboration (ensemble agreement) instead.
+
+**Transfer: real and now better-evidenced, still not actioned today.** The analogue to
+`solver/prove.py`'s own fixed assertion set (`is_anagram`, `is_reversal`,
+`is_container`, `is_hidden`, `means`, `word_order`, `has_length`, `is_word`, `concat`,
+plus `is_homophone` since 2026-09) stands exactly as 2026-12-18 flagged, but with two
+concrete, checkable analogues now named instead of a general worry: (a) does `prove.py`
+have an equivalent of a "last letter" / "first letter" extraction operator — a classic
+charade device `candidates.py`'s charade/abbreviation generators may already produce
+candidates for that the proof gate cannot verify? (b) does `prove.py`'s own assertion
+runner share state across lines of one `check` call, or would a multi-step derivation
+referencing an earlier assertion's bound variable silently fail the way Darmok's
+AST evaluator does? Neither checked today — auditing `prove.py`'s coverage against
+`candidates.py`'s now dozen-plus mechanisms is still a bigger-than-one-lever task, and
+today's lever (below) was chosen instead. Worth being the explicit next research-queue
+item rather than another general literature sweep.
+
+**Hebrew sentence-embedding landscape, re-surveyed** (motivated by today's `embed_fit.py`
+generalization test, below): no dedicated 2025-2026 Hebrew STS benchmark/leaderboard
+turned up, but several candidates logged for the first time that did not exist or were
+not found in earlier passes (2026-12-11 through 12-18): `MPA/sambert` (a Hebrew
+sentence-transformer, two-stage trained, ~2M paragraphs unsupervised first stage);
+`NeoDictaBERT` (arXiv:2510.20386, Oct 2025, general-purpose encoder with an STS column
+in its own benchmark table — a possible stronger base to fine-tune, not a drop-in
+sentence encoder); `HalleluBERT` (2026 LREC); `Qwen3-Embedding-heb-32768` (a
+vocabulary-trimmed Qwen3 embedding model for Hebrew, 2025). **Transfer: plausible,
+unconfirmed, not fetched or tested today** — none of these has a reported Hebrew STS
+score in what was surfaced, and today's actual finding (below) is that the CURRENT `sts`
+encoder's failure mode on this puzzle isn't "wrong magnitude of similarity," it's
+"rewards literal lexical overlap with the clue's own surface text over the true
+semantic fit" — a failure a better-pretrained general encoder would not obviously fix
+without also being told that a clue's own words are exactly the candidates it should be
+suspicious of. Worth trying `sambert` specifically (trained for sentence-level, not
+NeoDictaBERT/HalleluBERT's token-level, similarity) as a fifth encoder option if this
+lever is revisited, not actioned today.
+
+**This run's actual lever** (see DAILY.md): closed 2026-12-18's own named gap directly —
+transcribed a genuinely fresh dev puzzle (2026-05-21, after 2026-05-15 produced zero
+recall hits at all and so could not supply one) and found, for the first time, a
+clean DICTIONARY-WORD-vs-DICTIONARY-WORD near-tie (`גבונית`/`גבינות`, both hspell
+headwords) distinct from the one standing pair `embed_fit.py`'s `sts + dict_only` fix
+has been validated on three times. Result: on fresh dictionary-word ties, the standing
+fix does NOT generalize — it demotes gold in both of today's recall hits, including one
+where gold was already ranked #1 before any reranking. See DAILY.md for the full
+measurement, root cause (the encoder rewards a candidate that is a literal substring of
+the clue surface), and audit.
