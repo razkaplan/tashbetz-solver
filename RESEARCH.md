@@ -4508,3 +4508,58 @@ fix does NOT generalize — it demotes gold in both of today's recall hits, incl
 where gold was already ranked #1 before any reranking. See DAILY.md for the full
 measurement, root cause (the encoder rewards a candidate that is a literal substring of
 the clue surface), and audit.
+
+## 2026-12-20
+
+**Followed up 2026-12-19's own root cause directly, rather than another general
+literature sweep first** — that entry already names the mechanism precisely ("the
+encoder rewards literal lexical overlap with the clue's own surface text over the true
+semantic fit") but stops at naming it; this run's first question was whether that
+specific, now-well-understood failure mode is a known, documented phenomenon in the
+wider IR/reranking literature, since if so it would both validate the diagnosis and
+possibly suggest how others have fixed it.
+
+**"reranker embedding model exact lexical overlap bias query self-similarity decoy
+passage retrieval 2026" (general search).** Surfaced Hagström et al., "Language Model
+Re-rankers are Fooled by Lexical Similarities" (FEVER 2025, arXiv:2502.17036) — checked
+directly, not assumed from the title. It studies exactly this shape of failure in a
+different domain (fact-verification passage reranking): LM-based rerankers are
+"steered" by **distractors**, defined as non-gold passages with high surface overlap
+with the query, to the point that several LM rerankers underperform plain BM25 on their
+DRUID benchmark specifically on low-separation (distractor-heavy) samples. The paper's
+own fix is a *diagnostic* (a gold-vs-distractor separation metric), not a generator-side
+exclusion rule — it measures the problem rather than patching it the way this run's
+lever does. **Transfer: real and directly confirming, not just analogous** — this
+project's `מחלה`/`דבריאמת` case (10A, 2026-05-29: the clue literally contains the word
+`מחלה`, and a charade candidate built in part from it is a genuine distractor by this
+exact definition) is a specific instance of a now-published, general phenomenon, not a
+quirk of this one Hebrew model or this one clue. It does not change today's fix's
+*design* (nothing in the paper suggests a better remedy than exclusion for a signal this
+cheap to detect structurally), but it means today's lever is closing a known class of
+failure, not inventing a hypothesis from one data point.
+
+**A second, weaker hit from the same search**: an EMNLP 2025 workshop follow-up
+(aclanthology.org/2025.fever-1.2) finds lexical overlap correlates only weakly with
+reranking quality in LLM-prompted reranking — i.e. the bias is real but not the WHOLE
+story even in that paper's own setting. **Transfer: a caution, not a reversal** — worth
+remembering that excluding literal-clue-word candidates is a necessary, not sufficient,
+fix for definition-fit; it will not by itself make the embedding signal reliable on
+clues with no surface-overlap confound at all (those still depend on whatever
+2026-12-15's `sts` encoder or a future better one actually captures).
+
+**"cryptic crossword clue solving definition span candidate generation 2026 Hebrew
+morphology NLP" (the standing broader sweep, tried with a fresh query angle).** Surfaced
+only the same paper family logged repeatedly since 2026-08-06 (2104.08620, 2403.12094,
+2412.09012, 2506.04824) and nothing on Hebrew morphology specifically — the seventh-plus
+consecutive pass with nothing new on that front. **Transfer: none new**, consistent with
+every prior entry since 2026-08-27.
+
+**This run's lever** (see DAILY.md): `embed_fit.py` gains `surface_penalty` — a
+candidate equal to one of the clue's own literal surface words is pinned to the same
+"not a real candidate" sentinel `dict_only` uses, UNLESS its mechanism is `hidden` or
+`homograph` (both devices whose entire premise is that identity). The homograph
+exemption was caught and added BEFORE measurement, not after: this file's own
+`sim(clue, שרה)` selftest clue, standing since 2026-10-29, is itself a homograph example
+whose candidate IS a literal clue word — a penalty without that exemption would have
+silently regressed the project's single most important mechanism's own worked example.
+See DAILY.md for the measurement, audit, and honest (flat-on-this-puzzle) result.

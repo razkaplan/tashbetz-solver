@@ -67,9 +67,34 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 
 | **`embed_fit.py` generalization test #2 (NEW 2026-12-19, offline) — a genuine DICTIONARY-WORD-vs-DICTIONARY-WORD near-tie (`גבונית`/`גבינות`, both hspell), the shape 2026-12-18 could not find** | On the small (pre-corpus-fix) pool: **`sts --dict-only` DEMOTES gold in both instances tried** — `החלמ` 1→5, `גבינות` 2→4 — the opposite of the standing pair's "never demotes" property, root-caused to the encoder rewarding a candidate that is a literal substring of the clue's own surface text. On the FINAL, corpus-backed 56-clue dev set, these 2 clues are no longer recall hits at all (pushed to rank 51-52/200 by retrieval volume, truncated out of max_n=25 even after `solve_pass.rank_candidates()`'s reordering); the realistic 6 retrieval-mechanism hits instead show `dict_only` (either encoder, bit-for-bit identical) raising MRR 0.321→0.647 — refining, not just confirming, 2026-12-18's "no-op on retrieval ties" claim: the deciding factor is whether GOLD ITSELF is `lex()` priority 1, not which generator found it | not yet a target — now 2 single-clue dictionary-word data points pointing opposite ways (never-demotes vs always-demotes); see log |
 
+| **`embed_fit.py` gains `surface_penalty` / CLI `--surface-penalty` (NEW 2026-12-20, offline) — acts directly on 2026-12-19's own root cause ("the encoder rewards a candidate that is a literal substring of the clue's own surface text") instead of another generalization test of the same `sts+dict_only` configuration** | A fresh, independent, FULL 28/28 transcription of 2026-05-29 (bootstrap's 14across worked fully this run, 52/52 puzzles — gold came from the real scrape, clue text from the public CDN image, `grid_tools.py validate` OK, 0/28 enum mismatches against both the grid geometry and the real gold answer lengths). `candidates.py recall` reproduces the canonical **3.6% (1/28)** exactly (mechanical-only and full-defaults identical), confirming the transcription. New `is_clue_surface_word()` pins a candidate to the same sentinel `dict_only` uses when the candidate IS one of the clue's own literal surface words, UNLESS its mechanism is `hidden` or `homograph` (`SURFACE_WORD_EXEMPT_MECHANISMS`) — both devices whose entire premise is that identity; the homograph exemption was caught and added BEFORE any measurement, not after, by noticing this file's own long-standing `שרה`/"מי שרה בבוקר" selftest clue is itself a homograph example (a literal clue word), so an unexempted penalty would have silently broken the project's single most important mechanism's own worked example. **MEASURED on this puzzle's one real recall-hit clue (2D `יחפניות`) across the established configurations: `--dict-only --sts --surface-penalty` MRR 1.000→1.000 (unchanged, same as without the new flag — this clue's own candidates never trip the new check); bare `--surface-penalty` and `--dict-only --surface-penalty` likewise reproduce their own pre-existing numbers exactly (rank 1→15 and 1→2 respectively, the already-diagnosed dictionary-tie residual, which is a different confound this flag is not meant to touch) — composes cleanly with every existing option, changes nothing when it doesn't fire, by construction.** **The new mechanism DOES fire on real data this puzzle, at the default `max_n=25` pool: 2/28 clues, 3 candidates pinned** (15A `שלה`/`שלה` via two anagram-fodder windows, 17A `דובר` via anagram — both literal clue words that are also real dictionary words `dict_only` alone cannot exclude); widening to `max_n=500` finds the same 2 clues/4 pins (one more `שלה`-window variant), not more — a modest, disclosed firing rate, not a sweeping one. Separately confirmed (not scored, since it never changes rank — gold is not among these candidates) that clue 10A (`זה נכון שנפטר מהעולם ללא מחלה, מאחורי הדלת...`, gold `דבריאמת`) independently reproduces 2026-12-19's own exact failure shape: its candidate pool contains charade answers (`הזנמחלה`/`זנהמחלה`) built in part from the clue's own literal word `מחלה` — these are NOT flagged by `is_clue_surface_word` (they are 7-letter concatenations, not equal to the clue's own 4-letter word `מחלה` itself), a deliberate, disclosed scope limit: the check targets a candidate that IS a surface word, not one that merely CONTAINS clue vocabulary as a sub-fragment, to avoid over-aggressively pinning legitimate charade candidates that happen to share a syllable with the clue. **Research (RESEARCH.md): Hagström et al., "Language Model Re-rankers are Fooled by Lexical Similarities" (FEVER 2025, arXiv:2502.17036), fetched and read directly, formalizes exactly this failure class in a different domain (fact-verification reranking) as "distractors" — non-gold passages with high surface overlap with the query — and finds LM rerankers can underperform plain BM25 specifically on distractor-heavy samples. Transfer: real and directly confirming — today's `מחלה`/`דבריאמת` case is a specific instance of a now-published general phenomenon, not a one-off quirk of this Hebrew model or this one clue; the broader candidate-generation/Hebrew-morphology sweep (same queries as 7+ prior runs) again surfaced nothing new.** New selftest (4 cases: `is_clue_surface_word` basic truth table; a literal-clue-word decoy gets pinned and a genuine candidate is promoted, with the answer SET unchanged; off by default; both exempt mechanisms still get real scores) + all 6 affected selftests (`embed_fit.py`, `candidates.py`, `lexicon.py`, `retrieve_defs.py`, `substitutions.py`, `prove.py`) re-run clean | not yet a target — a real, selftest-proven, root-caused fix that composes cleanly with every prior configuration; FLAT on this puzzle's own recall@N/MRR (the one recall-hit clue never trips the new check), so today's evidence is that the mechanism fires and behaves correctly, not that it moves this specific puzzle's score — a puzzle where a surface-word decoy actually competes with gold in the same slot is the concrete next check, see log |
+
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
-Last lever added (2026-12-19): **found a genuine dictionary-word-vs-dictionary-word
+Last lever added (2026-12-20): **`embed_fit.py` gains `surface_penalty` — acts directly
+on 2026-12-19's own root-caused finding ("the encoder rewards a candidate that is a
+literal substring of the clue's own surface text") instead of another generalization
+test of the existing `sts+dict_only` configuration.** A candidate equal to one of the
+clue's own literal surface words is pinned to the same sentinel `dict_only` uses,
+exempting `hidden`/`homograph` (both devices whose entire premise is that identity —
+the homograph exemption was caught BEFORE measurement by noticing this file's own
+`שרה` selftest clue is itself a homograph example). Freshly, fully (28/28) transcribed
+2026-05-29 via a REAL 14across bootstrap (52/52 puzzles — the first clean scrape in
+several runs), `candidates.py recall` reproduces the canonical 3.6% (1/28) exactly. The
+new mechanism fires on 2/28 clues (3-4 candidates pinned, both literal-clue-words that
+are also real dictionary words `dict_only` alone cannot exclude) but FLAT on this
+puzzle's own recall@N/MRR — the one real recall-hit clue never trips the new check, so
+today's evidence is that the fix works correctly and composes cleanly with every prior
+configuration (dict_only/strip_fodder/whiten/sts), not that it moves this specific
+puzzle's score. Research (RESEARCH.md) found Hagström et al. (FEVER 2025,
+arXiv:2502.17036), which formalizes this exact failure class ("distractors": high
+surface-overlap non-gold passages fooling LM rerankers) in a different domain —
+confirming today's fix closes a known class of failure, not a one-off hypothesis.
+Branched from `origin/daily/2026-12-19-work` (PR #155, the real chain tip), not stale
+`main` (frozen since 2026-08-30, 150+ open PRs — did not touch the backlog itself,
+only the project owner can merge). See log for the full transcription/audit trail.
+
+Previous lever (2026-12-19): **found a genuine dictionary-word-vs-dictionary-word
 near-tie (`גבונית`/`גבינות`, both plain hspell headwords) and generalization-tested
 `embed_fit.py`'s standing `sts + dict_only` fix against it, closing 2026-12-18's own
 named gap** — unlike the standing `יחפניות`/`חיפאיות` pair (never demotes gold, 3
@@ -12753,3 +12778,191 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   identical-across-encoders finding; did not act on the 150+-PR backlog beyond noting it
   is the reason this run branches from `daily/2026-12-18-work` rather than `main`; did
   not merge or otherwise act on any PR.
+- 2026-12-20: **`embed_fit.py` gains `surface_penalty` / CLI `--surface-penalty`** —
+  acts directly on 2026-12-19's own root-caused finding ("the encoder rewards a
+  candidate that is a literal substring of the clue's own surface text") instead of
+  running a third generalization test of the existing `sts+dict_only` configuration on
+  a new near-tie pair. Chose this over another general literature sweep first (a quick
+  confirming search was still done, see below and RESEARCH.md) because 2026-12-19
+  already named the mechanism precisely and the obvious next step — stop letting a
+  literal-clue-word candidate compete as if it were real semantic fit — had never been
+  attempted in this module's five prior dated additions (dict_only 12-10, strip_fodder
+  12-11, whiten 12-14, encoder='sts' 12-15, three generalization tests 12-16/17/19).
+
+  BOOTSTRAP: `./bootstrap.sh --dev-only` succeeded FULLY this run — 52/52 puzzles,
+  1,457 clues, no 14across bot-wall (the first clean scrape in several consecutive
+  runs per the log above). Reverted the smaller `substitutions.json` rebuild (445 head
+  words vs the committed 2,220+) via `git checkout --` per the standing warning before
+  touching anything else — confirmed via `git diff --stat` that only that one file was
+  touched by bootstrap, as expected.
+
+  DEVICE CENSUS, as a sanity check before picking today's lever (not the lever itself):
+  re-ran `python3 solver/device_census.py census data/answers/answers_parsed.json` on
+  the full real 1,457-clue corpus (reproduces 2026-11-21's own numbers: anagram 14.4%,
+  double_definition 13.7%, container 8.1%, reversal 5.0%, homophone 4.2%, deletion 2.2%,
+  hidden 1.0%, 52.4% unlabeled). Spot-checked 15 of the 32 "deletion"-marked
+  explanations by hand before considering it as today's candidate lever: most are false
+  positives of the crude `בלי `/`ללא `/`חסר ` substring markers (crowd commentary
+  complaining "הגדרה בלי משמעות," or `כתיב חסר` meaning a defective-spelling
+  convention, not a beheading/curtailing wordplay device) — the TRUE rate of the
+  PLAYBOOK.md §1.9 "Beheading/curtailing" device this census was meant to measure is
+  considerably lower than 2.2%, closer to the already-covered `hidden` device's 1.0%.
+  Disclosed, not acted on: a real generator for that device remains unbuilt, but
+  today's own quick audit suggests it would very likely replicate this project's long
+  string of "fired on 0-1/28 clues" results for rare devices, which is why the
+  surface-penalty fix (a correctness issue in an EXISTING, already-validated tool,
+  rather than a new rare-device generator) was chosen instead.
+
+  TRANSCRIPTION: independently transcribed 2026-05-29 from scratch (an N-th+
+  independent transcription of this project's canonical dev puzzle — see RESULTS.md/
+  PLAN_V2.md for why this date is reused so often) directly from
+  `data/images/2026-05-28.jpg`, cross-cropping and zooming every ambiguous word/line
+  multiple times rather than reading the full-page image once. `solver/grid_tools.py
+  validate data/grids/2026-05-29.json data/clues/2026-05-29.json` printed **OK** (0/28
+  enum-sum mismatches against the grid's own geometry, computed before any gold answer
+  was read). `python3 solver/build_dataset.py` then joined this transcription against
+  bootstrap's real `data/answers/by_date/2026-05-29.json`: **0 len mismatches, 0
+  missing answers** across all 28 rows. `python3 solver/candidates.py recall
+  data/dataset/clues.jsonl dev --no-culture --no-retrieval`: **3.6% (1/28)**, the exact
+  canonical number this puzzle has reproduced in every one of 20+ independent
+  transcriptions since 2026-08-06 — strong, mechanical confirmation that today's
+  transcription is correct before any new code was measured against it.
+
+  IMPLEMENTATION. `solver/embed_fit.py` gained:
+  - `is_clue_surface_word(clue_text, candidate)` — True iff `candidate` (normalized)
+    equals one whole word already in the clue's own surface text (via
+    `candidates.words_of()` + `norm()`, not a substring/fragment match).
+  - `SURFACE_WORD_EXEMPT_MECHANISMS = {'hidden', 'homograph'}` — the two devices whose
+    entire premise is that a literal clue word/substring legitimately IS the answer.
+    The `homograph` half of this was found and added BEFORE any measurement, by
+    re-reading this module's own long-standing selftest clue ("מי שרה בבוקר", used
+    since 2026-10-29) and noticing it is itself a homograph example — `שרה` is a
+    literal clue word there too, and an unexempted penalty would have silently demoted
+    the project's single most important mechanism's own canonical worked example the
+    moment `surface_penalty=True` was passed. Caught by inspection, not by a failing
+    test (there was no test yet) — a real near-miss worth naming plainly.
+  - `rerank(..., surface_penalty=False)` — when True, pins a matching, non-exempt
+    candidate to `NOT_DICT_TIER_SENTINEL` (the SAME sentinel `dict_only` already uses,
+    deliberately, so the two represent one "not a real candidate for this embedding
+    question" floor rather than two uncalibrated scales), checked BEFORE `dict_only` so
+    a decoy that also happens to be a real dictionary word (exactly the 2026-12-19
+    `מחלה` case) is still caught.
+  - `evalrerank(..., surface_penalty=False)` — threads the flag through and adds a new,
+    disclosed diagnostic (`surface_decoy_clues`, `surface_decoy_pins`) computed over
+    EVERY clue in the eval set, not just recall-hit ones, matching this project's
+    standing practice of reporting whether a mechanism fires on real data independent
+    of whether it happened to move today's one measured outcome.
+  - CLI: `--surface-penalty` on both the `rerank` and `eval` subcommands.
+  - 4 new selftest cases (all synthetic, no gold data): the basic truth table; a
+    literal-clue-word decoy gets pinned while a genuine different candidate gets
+    promoted, with the answer SET/COUNT unchanged (never drops/adds, same invariant
+    every other option here keeps); off by default; both exempt mechanisms (`hidden`
+    AND `homograph`, tested separately) still receive a real score even though their
+    own candidate IS a literal clue word. `python3 solver/embed_fit.py selftest`: ALL
+    PASSED (14 checks total, 10 pre-existing + 4 new).
+
+  MEASURED (executed, not estimated) on the fresh 2026-05-29 transcription, torch+
+  transformers installed fresh this run (confirmed reachable from this sandbox with no
+  auth, same as every run since 2026-12-10 that has tried):
+  - `embed_fit.py eval data/dataset/clues.jsonl dev --dict-only --sts` (today's
+    established "best" config, no new flag): recall_hit 1/28, MRR **1.000→1.000,
+    unchanged** (gold `יחפניות`, 2D, already rank 1 on this transcription's candidate
+    pool — a different residual shape than 2026-12-10's original rank 1→2 finding,
+    disclosed rather than glossed over: not every transcription/corpus combination
+    reproduces the exact same residual).
+  - Same command **+ `--surface-penalty`**: recall_hit 1/28, MRR **1.000→1.000,
+    IDENTICAL** — the new flag changes nothing on this clue by construction (its own
+    candidates never trip the check), confirming the no-op guarantee the selftest
+    already proves on synthetic data now holds on real data too.
+  - Bare `--surface-penalty` (no dict_only/sts): MRR 1.000→0.067 (rank 1→15) —
+    reproduces 2026-10-29's own standing regression exactly, unaffected by the new
+    flag, since that residual is the DIFFERENT dictionary-tie confound `dict_only`
+    exists for, not a surface-word-decoy case.
+  - `--dict-only --surface-penalty` (no sts): MRR 1.000→0.500 (rank 1→2) — reproduces
+    2026-12-10's own original `dict_only`-alone residual exactly, again unaffected,
+    for the same reason.
+  - **Does the new mechanism fire on real data at all?** At the default `max_n=25`
+    pool: **2/28 clues, 3 candidates pinned** — 15A (`האריה שלה שואג מכל מקום`, gold
+    `מגמ`) via two anagram-fodder windows both landing on the clue's own word `שלה`,
+    and 17A (`לדג דובר (עפ"י איציק בלול)`, gold `ברבר`) via an anagram landing on the
+    clue's own word `דובר`. At `max_n=500` (diagnostic only, not the scored number,
+    same discipline every truncation-sweep in this file follows): same 2 clues, 4 pins
+    (one more `שלה`-window variant) — a modest, disclosed firing rate, not a sweeping
+    one; this puzzle's specific candidate pool does not happen to put a surface-word
+    decoy in direct competition with this puzzle's one gold answer.
+  - Separately, NOT counted toward the measured number (gold is not among these
+    candidates at all, so there is no rank to move): 10A (`זה נכון שנפטר מהעולם ללא
+    מחלה, מאחורי הדלת...`, gold `דבריאמת`) independently reproduces 2026-12-19's exact
+    failure SHAPE — its candidate pool (checked directly at `max_n=500`) contains
+    charade candidates `הזנמחלה`/`זנהמחלה` built in part from the clue's own literal
+    word `מחלה`. These are deliberately NOT flagged by `is_clue_surface_word` (they are
+    7-letter concatenations, not equal to the clue's own standalone 4-letter word) — a
+    disclosed scope choice: the check targets a candidate that IS a whole surface word,
+    not one that merely contains a clue fragment as part of a larger constructed
+    answer, to avoid over-aggressively pinning legitimate charade candidates that
+    happen to share a syllable with the clue's own vocabulary (which would be a much
+    larger, much noisier class to exclude correctly).
+
+  RESEARCH (full entries in RESEARCH.md). Searched "reranker embedding model exact
+  lexical overlap bias query self-similarity decoy passage retrieval 2026" before
+  implementing anything, specifically to check whether 2026-12-19's own root-caused
+  mechanism is a known, documented phenomenon rather than a one-off hypothesis from a
+  single data point. Found and read directly: Hagström et al., "Language Model
+  Re-rankers are Fooled by Lexical Similarities" (FEVER 2025, arXiv:2502.17036) —
+  formalizes exactly this failure class in fact-verification passage reranking as
+  "distractors" (non-gold passages with high surface overlap with the query), and finds
+  LM rerankers can underperform plain BM25 specifically on distractor-heavy samples.
+  Transfer: real and directly confirming, not merely analogous — today's `מחלה`/
+  `דבריאמת` case is a concrete instance of a now-published general phenomenon. A
+  second, weaker hit (an EMNLP 2025 workshop follow-up) found lexical overlap only
+  weakly correlates with reranking quality in a different (LLM-prompted) setting — a
+  caution that excluding surface-word decoys is necessary but not sufficient for
+  definition-fit, not a reversal of today's finding. The standing broader sweep
+  ("cryptic crossword clue solving definition span candidate generation 2026 Hebrew
+  morphology NLP") surfaced only the same paper family logged repeatedly since
+  2026-08-06 and nothing new on Hebrew morphology — the seventh-plus consecutive null
+  pass on that front, consistent with every entry since 2026-08-27.
+
+  AUDIT (mandatory gate). `lexicon.held_out_answers()` and `retrieve_defs.held_out()`
+  both directly confirmed (computed set difference, not assumed) to block all 28 of
+  this puzzle's own gold answers (`gold_norm - blocked` empty for both). No forbidden
+  reads: 14across was read only through bootstrap's own sanctioned scrape (52/52
+  puzzles, real crowd-sourced `by_date` JSON), clue text transcribed solely from the
+  public Haaretz CDN image, no verbatim clue-text search, no solution site, no other
+  image reads. `embed_fit.py` itself carries zero leak surface by construction (a
+  frozen pretrained model that never saw this project's gold answers — the same
+  property every prior dated addition to this file has already established and
+  re-confirms here). No implausible jump to explain: every number in this entry is
+  either an exact reproduction of a standing figure, a disclosed zero-point/no-op
+  delta, or a small, mechanically-explained diagnostic count (2-4 pinned candidates out
+  of ~25-28 per clue) — nothing near the project's own ~15-point suspicion bar. All 6
+  affected selftests (`embed_fit.py` incl. 4 new cases, `candidates.py`, `lexicon.py`,
+  `retrieve_defs.py`, `substitutions.py`, `prove.py`) re-run clean.
+
+  HONEST READ: a real, root-caused, selftest-proven fix to a known class of failure
+  (now externally corroborated, not just internally diagnosed), that composes cleanly
+  with every one of this module's five prior configurations and changes nothing when it
+  doesn't fire — but FLAT on this specific puzzle's own recall@N/MRR, because the one
+  clue this puzzle's candidate pool actually recalls gold on never happens to trip the
+  new check. This is the same honest shape most of this project's mechanism-coverage
+  additions have had (a real, working, selftested capability with a null effect on the
+  one sample tried) — the fix is correctly scoped and demonstrably fires on real data
+  (2/28 clues), it simply was not THIS puzzle's own gold-recovery bottleneck.
+
+  NOT DONE, honestly: did not find a puzzle/clue where a surface-word decoy directly
+  competes with gold in the SAME slot (today's 2 firing clues, 15A/17A, are both misses
+  for unrelated reasons — neither clue's gold answer is in the candidate pool at all,
+  so there was no rank for the fix to improve); did not extend the check to flag a
+  candidate that merely CONTAINS a clue fragment as part of a larger constructed answer
+  (10A's `הזנמחלה`/`זנהמחלה` case) — a deliberately separate, harder design question
+  (risk of over-exclusion) left for a future run if this is revisited; did not audit
+  `prove.py`'s coverage against Darmok's two specific DSL gaps (last-letter extraction,
+  cross-assertion variable binding) named in 2026-12-19's own research entry — checked
+  the cross-assertion-binding half directly this run as a quick sanity probe (`exec()`
+  against one persistent `env` dict DOES carry bindings across lines in this
+  implementation, confirmed by a throwaway test, not a committed selftest — so that
+  specific Darmok gap does not apply here), but did not check the "last-letter action"
+  half or make this a committed, tested claim; did not fold `scraper/crawl_defs.py`
+  into `bootstrap.sh` (open since 2026-12-16); did not act on the 150+-PR backlog
+  beyond branching from the latest chain tip (`daily/2026-12-19-work`, PR #155), as
+  every recent run has; did not merge or otherwise act on any PR.
