@@ -1,0 +1,919 @@
+#!/usr/bin/env python3
+"""Definition-fit scoring via a pretrained Hebrew transformer, as a SECOND, independent
+re-ranker alongside solver/deffit.py — not a replacement for it.
+
+WHY (queue item 9, DAILY.md's standing "sharpest gap"): `deffit.py` (built 2026-09-09,
+extended 2026-09-10/10-07/10-20) scores a candidate by BM25 lexical overlap between the
+clue's text and a corpus-attested gloss of the candidate (private_defs + fillbank.json).
+Across FOUR independent measurements on real puzzles (2026-09-09, 09-10, 10-07, 10-20,
+all in DAILY.md), one structural number never moved: `nonretrieval_scored_clues` — among
+clues where a MECHANICAL (anagram/hidden/reversal/homograph/substitution/container)
+candidate is on the table, the share that ALSO gets a non-zero def_fit score — stayed at
+0/28 every single time, even after widening the pool 8x (10-20) and adding a second gloss
+source (09-10). The diagnosed reason (deffit.py's own docstring): BM25 needs the clue's
+and the gloss's TOKENS to overlap. A mechanical candidate's real-word meaning often has
+nothing to do with the clue's own vocabulary (that is the whole point of e.g. a homograph
+device: "the singer" and שרה share zero letters and zero likely corpus tokens), so lexical
+overlap can structurally never fire there, independent of corpus size.
+
+This module asks the same question — does the candidate's MEANING fit the clue, not just
+its letters — with a signal that does not require shared vocabulary: cosine similarity
+between dense embeddings from AlephBERT (biu-nlp/alephbert-base, HuggingFace), a
+general-purpose Hebrew BERT. Two prior research passes (2026-08-24/08-25, RESEARCH.md)
+checked Hebrew WordNet for this role and judged it real but wrong-shaped (a synonymy
+resource, not a role-category one) and found no Hebrew embedding space "tuned for this
+genre." Neither pass checked a general-purpose Hebrew transformer for this; this run did
+(confirmed reachable from this sandbox with no auth). It is NOT tuned for crosswords and
+may not transfer any better than BM25 did — see evalrerank() for the measured answer, not
+an assumption either way.
+
+Deliberately kept as a SEPARATE module from deffit.py rather than grafted in, for the
+same reason PR #103's consolidation kept defspan.py's two independent lineages separate
+and disclosed rather than silently merged: this is a genuinely different kind of signal
+(dense, uncalibrated cosine similarity vs. sparse BM25 with its own IDF dampening), on a
+heavy optional dependency deffit.py does not otherwise need, so folding it into
+`def_fit_score`'s cross-source max() would require inventing a cross-scale calibration
+this run has no basis for and did not attempt. The two scores are reported and compared
+side by side, never combined, so neither file's existing numbers can regress from this
+one's existence.
+
+RE-RANKER, NOT GENERATOR: like deffit.py, this never invents a candidate — it only
+re-scores what candidates.py already produced. recall@N over the result is therefore
+identical to recall@N over the input by construction (see selftest).
+
+DICT-ONLY RESTRICTION (2026-12-10, this run's lever — closes 2026-10-29's own named
+next step, never attempted since: "restrict embed_fit scoring to candidates
+independently confirmed to be real, common words... where the embedding question
+becomes 'does this REAL word's meaning fit' rather than 'does this letter-string
+resemble the clue'"). 2026-10-29's own root-cause trace found the regression's culprits
+(אפחוזות, פחואותז) are letter-permutation strings that only exist as lex() members at
+all via candidates.py's broader, corpus-derived lexicon tiers — NOT the plain hspell/
+hwdb dictionary. Every candidates.py mechanism already restricts its OUTPUT to lex()
+members (or phrase-splits of them) by construction, so a bare "is this in lex() at
+all" filter would exclude nothing; what 2026-10-29 actually found noisy is lex()'s
+priority-2/3 corpus/culture tiers (crossword answers and named entities mined from this
+project's own corpus and he-wikipedia — real strings, but not what "a common word"
+ordinarily means), as distinct from lex()'s priority-1 tier (plain hspell + hwdb, the
+same "ordinary dictionary" tier RESULTS.md's own INTEGRITY FINDING already treats as
+safe and unfiltered). `rerank(..., dict_only=True)` scores ONLY priority-1 candidates
+with the real embedding; every other candidate gets a fixed sentinel below any
+realistic cosine score, so it can never outrank a dictionary word through surface
+overlap again, but is still present in the output (recall@N unchanged, by the same
+construction as the unrestricted path) and keeps its relative order among its peers.
+
+SAFETY PROPERTY: a frozen pretrained model never saw this project's gold answers at any
+point (no fine-tuning on our data, no held-out filtering needed) — unlike every
+corpus-built tool elsewhere in this project, there is no leak vector here at all.
+
+DEPENDENCY, disclosed rather than silently assumed: `pip install torch transformers`
+(a CPU build is enough; the model is ~440MB, fetched once from HuggingFace and cached
+under ~/.cache/huggingface). NOT part of bootstrap.sh — that script's contract is a
+fully-scriptable rebuild of data/, and this is a heavy, optional model dependency, not a
+data asset; it is reconstructible from the public model id named here instead. Every
+function that needs the model raises a clear, actionable RuntimeError if the packages
+are missing rather than failing obscurely.
+
+WHITENING (2026-12-14): RESEARCH.md's 2026-12-11 entry named BERT-whitening as a
+concrete, cheap, training-free next step for the anagram-vs-anagram residual
+strip_fodder could not close. `whiten_scores=True` / CLI `--whiten` fits a linear
+re-centering+decorrelating transform on fillbank.json's glosses (public, not
+puzzle-specific — no held-out filter needed) and applies it to both embeddings
+before cosine similarity. Composes with dict_only/strip_fodder; a dict_only
+sentinel is never whitened. MEASURED FLAT (DAILY.md, 2026-12-14): never changed
+the relative order of the one standing residual pair, in any configuration.
+
+STS ENCODER (2026-12-15, this run's lever — `encoder='sts'` / CLI `--sts`): every
+prior measurement here (dict_only, strip_fodder, whitening) re-scored with the SAME
+underlying signal — mean-pooled `biu-nlp/alephbert-base`, an MLM-pretrained model
+NEVER trained for semantic similarity. 2026-10-29's own docstring already named
+"anisotropy" as the suspected cause of noisy embeddings; 2026-12-14's RESEARCH.md
+entry found PromptBERT's own paper disputes that diagnosis (static token-embedding
+bias and bad upper layers, not anisotropy, per Jiang et al. 2022). Rather than keep
+patching the symptom on a model with no semantic-similarity training signal at all,
+this run's research found a DIFFERENT model that actually has one:
+`imvladikon/sentence_transformers_alephbertgimmel_small`, a sentence-transformers
+model whose own training config (fetched and read, not assumed from the model id)
+names `MultipleNegativesRankingLoss` over a dataset list that includes
+`imvladikon/stsb_he` (Hebrew STS-B) — i.e. it was actually tuned to pull semantically
+similar Hebrew sentences together, which bare AlephBERT was never asked to do.
+Confirmed reachable from this sandbox with no auth (same as the base model).
+Sanity-checked out of band (not asserted in selftest, a held-out-safe spot check
+only, see RESEARCH.md): שמח/מאושר (synonyms) scored 0.68 cosine vs. שמח/עצוב
+(antonyms) at 0.48, and מלך/שליט (synonyms) at 0.56 vs. מלך/בננה (unrelated) at
+0.42 — the right direction both times, a property bare mean-pooled AlephBERT does
+not reliably show (that is the whole "anisotropy" complaint). The model card gives
+no STS benchmark number of its own, so this is an empirical bet, not a credentialed
+one — see evalrerank() for the measured answer on this project's own data, not an
+assumption from the card. `encoder='sts'` is a separate code path (own loader, own
+cache), not a swap-in for the default model id: whiten_scores is incompatible with
+it today (the fitted kernel/bias are AlephBERT-specific) and raises ValueError
+rather than silently producing a meaningless number.
+
+SURFACE-WORD DECOY (2026-12-20): `dict_only`/`strip_fodder`/`whiten`/`sts` all attack
+confounds among candidates that are legitimately competing REAL words. 2026-12-19 found
+a sharper, more basic problem: a candidate that is simply one of the clue's OWN literal
+surface words (e.g. the clue "מחלה לך?" scoring its own word `מחלה`, "illness," above
+gold) looks maximally similar to the clue by construction, regardless of whether it fits
+the DEFINITION at all — a confound `dict_only` cannot see when the decoy happens to be a
+real dictionary word too. `rerank(surface_penalty=True)` / CLI `--surface-penalty` pins
+such a candidate to the same sentinel `dict_only` uses, exempting the two mechanisms
+(`hidden`, `homograph`) whose entire premise is that a literal clue word IS legitimately
+the answer — see `is_clue_surface_word()` and `SURFACE_WORD_EXEMPT_MECHANISMS`.
+
+CLI:
+  python3 solver/embed_fit.py score "<clue text>" <candidate> [--whiten] [--sts]
+  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten] [--sts] [--surface-penalty]
+  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten] [--sts] [--surface-penalty]
+  python3 solver/embed_fit.py selftest
+"""
+import sys, os, re, json
+from functools import lru_cache
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+FIN = str.maketrans('ךםןףץ', 'כמנפצ')
+MODEL_ID = 'biu-nlp/alephbert-base'
+STS_MODEL_ID = 'imvladikon/sentence_transformers_alephbertgimmel_small'
+
+
+def norm(s):
+    return re.sub(r'[^א-ת]', '', s or '').translate(FIN)
+
+
+def strip_credit(text):
+    """Drop a trailing (עפ"י <name>) contributor credit — it names who submitted the
+    clue, never part of its wordplay or definition (SOLVE_PROTOCOL.md)."""
+    return re.sub(r'\(עפ["״]?י[^)]*\)', '', text or '').strip()
+
+
+_MODEL = None
+
+
+def _load():
+    global _MODEL
+    if _MODEL is not None:
+        return _MODEL
+    try:
+        import torch
+        from transformers import AutoTokenizer, AutoModel
+    except ImportError as e:
+        raise RuntimeError(
+            "embed_fit.py needs torch+transformers (pip install torch transformers; "
+            "a CPU-only torch build is enough). See this module's docstring.") from e
+    tok = AutoTokenizer.from_pretrained(MODEL_ID)
+    model = AutoModel.from_pretrained(MODEL_ID)
+    model.eval()
+    _MODEL = (tok, model, torch)
+    return _MODEL
+
+
+@lru_cache(maxsize=4096)
+def embed(text):
+    """Mean-pooled last hidden state for `text`. Cached: a clue's embedding is computed
+    once and reused across every candidate scored against it."""
+    tok, model, torch = _load()
+    with torch.no_grad():
+        enc = tok(text, return_tensors='pt', truncation=True, max_length=64)
+        out = model(**enc)
+        vec = out.last_hidden_state.mean(dim=1).squeeze(0)
+    return vec
+
+
+_STS_MODEL = None
+
+
+def _load_sts():
+    """Lazy-loads the STS-tuned sentence-transformers model (see module docstring's
+    STS ENCODER section) — a separate model and cache from _load()/embed(), never the
+    same object, so the two encoders cannot be silently mixed up."""
+    global _STS_MODEL
+    if _STS_MODEL is not None:
+        return _STS_MODEL
+    try:
+        from sentence_transformers import SentenceTransformer
+    except ImportError as e:
+        raise RuntimeError(
+            "embed_fit.py's --sts/encoder='sts' path needs sentence-transformers "
+            "(pip install sentence-transformers; it pulls in torch/transformers "
+            "too). See this module's docstring.") from e
+    _STS_MODEL = SentenceTransformer(STS_MODEL_ID)
+    return _STS_MODEL
+
+
+@lru_cache(maxsize=4096)
+def embed_sts(text):
+    """STS-tuned sentence embedding for `text` (numpy array). Cached like embed()."""
+    model = _load_sts()
+    return model.encode(text, convert_to_numpy=True, show_progress_bar=False)
+
+
+WHITENING_BACKGROUND_N = 512
+
+
+def _whitening_background_texts(n=WHITENING_BACKGROUND_N):
+    """Background text sample for BERT-whitening statistics: short, real Hebrew
+    definitions from solver/lex/fillbank.json (2,450 entries, committed, public,
+    curated dictionary glosses — not puzzle-specific, no held-out gold in it, so
+    unlike every corpus-built tool elsewhere here, this needs no held-out filter,
+    same as the model itself). Deterministic (sorted keys, fixed stride) so the
+    fitted kernel/bias are reproducible run to run without pinning a random seed."""
+    path = os.path.join(ROOT, 'solver', 'lex', 'fillbank.json')
+    glosses = json.load(open(path))
+    keys = sorted(glosses)
+    if n >= len(keys):
+        return [glosses[k] for k in keys]
+    stride = len(keys) / n
+    return [glosses[keys[int(i * stride)]] for i in range(n)]
+
+
+@lru_cache(maxsize=1)
+def _whitening_kernel_bias(n=WHITENING_BACKGROUND_N):
+    """BERT-whitening (Su et al. 2021, "Whitening Sentence Representations for
+    Better Semantics and Faster Retrieval") — RESEARCH.md's 2026-12-11 lead for
+    this module's own standing anagram-vs-anagram residual (DAILY.md): two real
+    dictionary words, both genuine anagrams of the identical fodder, where the
+    unwhitened embedding still favors the surface-overlap winner over gold even
+    after dict_only (2026-12-10) and strip_fodder (2026-12-11, directly falsified
+    — moved both candidates' raw scores but not their relative order) were tried.
+    A linear transform, fit once on a BACKGROUND corpus, that re-centers and
+    decorrelates the embedding space before cosine similarity is taken: mean-
+    pooled BERT embeddings are known to cluster in a narrow, non-isotropic cone
+    regardless of relatedness (this module's own docstring already names
+    "anisotropy" as the suspected cause of the original 2026-10-29 regression).
+
+    Fit from fillbank.json's glosses, not from the small per-clue candidate pool
+    being scored: a handful of candidates (often under 10) cannot support a
+    full-rank 768-dim covariance estimate — the textbook small-n-large-d failure
+    of a sample covariance matrix — where the whitening paper's own method
+    assumes a background of a few thousand unlabeled sentences. Cached
+    (lru_cache) so a run scoring many clues pays this cost once.
+
+    Returns (kernel, mu) for whiten() below. `s = max(s, s.max()*1e-6)` floors
+    near-zero singular values before inverting: with n=512 texts in a 768-dim
+    space, the sample covariance is rank-deficient by construction (at most
+    n-1 nonzero singular values), and 1/sqrt(~0) would blow up rather than
+    silently vanish — a disclosed numerical-stability choice, not a tuned
+    hyperparameter."""
+    import numpy as np
+    texts = _whitening_background_texts(n)
+    vecs = np.stack([embed(t).numpy() for t in texts])
+    mu = vecs.mean(axis=0, keepdims=True)
+    cov = np.cov(vecs.T)
+    u, s, _vt = np.linalg.svd(cov)
+    s = np.maximum(s, s.max() * 1e-6)
+    kernel = u.dot(np.diag(1.0 / np.sqrt(s)))
+    return kernel, mu
+
+
+def whiten(vec, kernel, mu):
+    """Apply a fitted whitening transform (see _whitening_kernel_bias) to one
+    embedding vector (numpy array in, numpy array out)."""
+    return ((vec.reshape(1, -1) - mu).dot(kernel)).reshape(-1)
+
+
+def score(clue_text, candidate, fodder=None, whiten_scores=False, encoder='alephbert'):
+    """Cosine similarity between the clue's (credit-stripped) surface and one candidate
+    word. Higher = more related in this model's training distribution. NOT calibrated
+    against deffit.py's def_fit scale or any fixed threshold — only meaningful as a
+    RANKING among candidates for the same clue, which is all rerank()/evalrerank() use
+    it for. (BERT embeddings are known to sit in a narrow cosine band regardless of
+    relatedness — "anisotropy" — so do not read an absolute value as "similar" vs.
+    "unrelated"; only the ORDER across candidates for one clue is meaningful here.)
+
+    fodder (2026-12-11): when given, score against residual_text(clue_text, fodder)
+    instead of the full clue — see that function and the module docstring's
+    ANAGRAM-VS-ANAGRAM section. None (the default) is the original, unrestricted
+    behavior, unchanged.
+
+    whiten_scores (2026-12-14): when True, both embeddings are passed through
+    _whitening_kernel_bias()'s fitted transform before cosine similarity —
+    see that function's docstring. False (the default) is the original,
+    unwhitened behavior, unchanged. Independent of fodder/dict_only; composes
+    with either, EXCEPT encoder='sts' (see below).
+
+    encoder (2026-12-15): 'alephbert' (default, unchanged) uses the original
+    mean-pooled biu-nlp/alephbert-base path. 'sts' uses the STS-tuned sentence-
+    transformers model instead (module docstring's STS ENCODER section) — a
+    different model, loaded and cached separately via embed_sts(). whiten_scores
+    is not defined for encoder='sts' (the fitted kernel/bias are AlephBERT-
+    specific) and raises ValueError rather than silently scoring something
+    meaningless."""
+    if encoder == 'sts':
+        if whiten_scores:
+            raise ValueError("whiten_scores is not defined for encoder='sts' "
+                              "(the fitted kernel/bias are AlephBERT-specific)")
+        import numpy as np
+        text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
+        a = embed_sts(text)
+        b = embed_sts(candidate)
+        denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+        return float(np.dot(a, b)) / denom if denom else 0.0
+    if encoder != 'alephbert':
+        raise ValueError(f"unknown encoder {encoder!r} (expected 'alephbert' or 'sts')")
+    _, _, torch = _load()
+    import torch.nn.functional as F
+    text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
+    a = embed(text)
+    b = embed(candidate)
+    if whiten_scores:
+        import numpy as np
+        kernel, mu = _whitening_kernel_bias()
+        aw = whiten(a.numpy(), kernel, mu)
+        bw = whiten(b.numpy(), kernel, mu)
+        denom = float(np.linalg.norm(aw) * np.linalg.norm(bw))
+        return float(np.dot(aw, bw)) / denom if denom else 0.0
+    return F.cosine_similarity(a, b, dim=0).item()
+
+
+def fodder_span(clue_text, fodder):
+    """(start, end) character offset of `fodder` within joined_letters(clue_text), or
+    None if it cannot be located there. candidates.py's character-window mechanisms
+    (anagram/hidden/reversal/homophone/homophone_vowel) store `fodder` as exactly such
+    a substring, so this normally succeeds for them; a multi-part fodder like charade's
+    'w1+w2' or container's bracket notation contains characters joined_letters() never
+    has, so `.find` correctly returns -1 for those — this is deliberately not
+    mechanism-gated, just mechanism-agnostic string containment."""
+    if not fodder:
+        return None
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    joined = cand_mod.joined_letters(clue_text)
+    idx = joined.find(fodder)
+    if idx < 0:
+        return None
+    return idx, idx + len(fodder)
+
+
+def residual_text(clue_text, fodder):
+    """ANAGRAM-VS-ANAGRAM (2026-12-11): embed_fit's dict_only fix (2026-12-10) stopped a
+    noise STRING from outranking a real dictionary word, but left a residual failure
+    mode its own PR disclosed and did not attempt: two real dictionary words that are
+    BOTH anagrams of the identical fodder (candidates.py's anagram_lookup finds every
+    lexicon word matching a letter-multiset, and a 7-letter bag routinely matches more
+    than one real word). score()'s embedding is computed against the WHOLE clue,
+    including the anagram fodder's own words — which are letter-soup by construction,
+    not meaning, and dilute or distort the signal that should distinguish the two real
+    candidates by what the clue actually DEFINES.
+
+    This drops the clue's wordplay fodder from the text before embedding, on the
+    (testable) theory that the clue's remaining words carry more of its definition. It
+    is NOT a definition-span classifier — DAILY.md queue item 2 killed indicator-word-
+    density span detection in 2026-08-19, and this does not resurrect that approach.
+    Here the span is not inferred at all: a char-window mechanism's fodder is an exact,
+    already-known substring (fodder_span, above), so dropping it is purely mechanical
+    bookkeeping, not a guess about where the definition sits.
+
+    A clue word is dropped only when the fodder span covers it ENTIRELY. A window that
+    only grazes a word's edge (SOLVE_PROTOCOL.md's own worked example: 'משפר חיי' is
+    'משפר' plus 3 of 4 letters of 'חייו') leaves that word in the residual rather than
+    guessing which letters of it to keep — a stray whole word is a safer failure mode
+    than a mangled fragment. Falls back to the full (credit-stripped) clue when the
+    span can't be found or would consume every word of it."""
+    stripped = strip_credit(clue_text)
+    span = fodder_span(clue_text, fodder)
+    if span is None:
+        return stripped
+    start, end = span
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    words = cand_mod.words_of(clue_text)
+    kept = []
+    pos = 0
+    for w in words:
+        wstart, wend = pos, pos + len(w)
+        pos = wend
+        if start <= wstart and wend <= end:
+            continue
+        kept.append(w)
+    residual = ' '.join(kept)
+    return residual if residual else stripped
+
+
+# Below any cosine similarity AlephBERT actually produces in practice (selftest/prior
+# measurements sit in 0.06-0.95 band); only used to push a non-dict-tier candidate to
+# the bottom of a dict_only rerank without lying about having scored it.
+NOT_DICT_TIER_SENTINEL = -2.0
+
+
+def is_clue_surface_word(clue_text, candidate):
+    """True if `candidate` (normalized) equals one of the clue's OWN literal surface
+    words. SURFACE-WORD DECOY (2026-12-20, closes 2026-12-19's own root-caused finding,
+    never acted on that day: "the embedding has no notion that a candidate equal to a
+    word already in the clue is almost always a decoy in this genre, not the answer").
+
+    2026-12-19 found a concrete case: clue "מחלה לך?" (gold `החלמ`) scored its own
+    literal word `מחלה` ("illness") above gold under every sts+dict_only configuration,
+    because `מחלה` is both a real dictionary word (passes dict_only) AND, by
+    construction, maximally similar to the clue's own embedding (it IS part of the
+    clue's text) — a confound dict_only's restriction to "real words" cannot see at
+    all, since the decoy is real. This project's whole premise (SOLVE_PROTOCOL.md,
+    RESULTS.md) is that a clue's surface text is reparsed into WORDPLAY, not restated:
+    a candidate that is simply one of the clue's own words is essentially never the
+    setter's intended answer. This run's own fresh transcription of 2026-05-29
+    independently reproduces the same shape: clue 10A ("...ללא מחלה, מאחורי הדלת...",
+    gold `דבריאמת`) generates charade candidates built in part from the literal clue
+    word `מחלה` (`candidates.generate()` confirmed to emit `הזנמחלה`/`זנהמחלה` via its
+    `hidden`-device half) — see this run's log for the audit trail; gold itself never
+    reaches the candidate pool on that specific clue, so it cannot demonstrate the fix
+    moving a real recall hit, only that the precondition (a literal-clue-word candidate
+    sitting in the live pool) is real and not a hypothetical.
+
+    TWO documented exceptions, not re-derived here but left to callers via
+    SURFACE_WORD_EXEMPT_MECHANISMS: the HIDDEN WORD device (PLAYBOOK.md / prove.py's
+    `is_hidden`), whose entire premise is that the answer legitimately IS a run of the
+    clue's own letters; and the HOMOGRAPH device (candidates.py's own
+    `homograph_candidates` docstring: "the candidate is always a literal substring of
+    the clue text itself" — SOLVE_PROTOCOL.md's שרה example IS a literal clue word read
+    in its other sense, not a decoy). Penalizing either by this check would gut two of
+    this project's most important mechanisms, not just skip a rare false positive — this
+    was caught and fixed BEFORE measurement, not after, by noticing that this file's own
+    long-standing selftest clue ("מי שרה בבוקר") is itself a homograph example whose
+    candidate IS a literal clue word. `candidates.py` already tags every candidate with
+    its mechanism, so callers exempt by that tag rather than this function re-guessing
+    which candidates are hidden/homograph attempts."""
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    words = {norm(w) for w in cand_mod.words_of(clue_text)}
+    return norm(candidate) in words
+
+
+# The two mechanisms whose entire premise is "the candidate IS a literal clue word/
+# substring" — see is_clue_surface_word()'s docstring for why penalizing either here
+# would be a regression, not a fix.
+SURFACE_WORD_EXEMPT_MECHANISMS = {'hidden', 'homograph'}
+
+
+def _dict_priority_map():
+    """candidates.lex() word->priority map (1=hspell/hwdb, 2=corpus/private_defs,
+    3=culture) — imported lazily, same pattern evalrerank() already uses, so plain
+    score()/rerank() calls that never pass dict_only=True incur no extra import."""
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    cwd = os.getcwd()
+    try:
+        os.chdir(ROOT)
+        return cand_mod.lex()
+    finally:
+        os.chdir(cwd)
+
+
+def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=False,
+           encoder='alephbert', surface_penalty=False):
+    """Stable-sorts candidate dicts (candidates.py's own shape, each with an 'answer'
+    key) by embed_fit score, descending; ties preserve candidates.py's own
+    mechanism-priority order. Returns NEW dicts (each carries an 'embed_fit' key);
+    never mutates the input or drops/adds a candidate.
+
+    dict_only (2026-12-10): when True, only a candidate at lex() priority 1 (plain
+    hspell/hwdb dictionary) gets a real embedding score; every other candidate is
+    pinned to NOT_DICT_TIER_SENTINEL, so it can be outranked by any dictionary word but
+    never outranks one through surface/subword overlap. See module docstring.
+
+    strip_fodder (2026-12-11): when True, a scored candidate's own `fodder` (when
+    present and locatable) is dropped from the clue text before embedding — see
+    residual_text()'s docstring. Independent of dict_only; the two compose.
+
+    whiten_scores (2026-12-14): when True, scores go through score()'s
+    BERT-whitening transform. A candidate pinned to NOT_DICT_TIER_SENTINEL by
+    dict_only is NOT whitened (it is a sentinel, not a real embedding score, so
+    there is nothing to whiten) — composes with dict_only/strip_fodder the same
+    way strip_fodder already does. Not valid with encoder='sts' (score() raises).
+
+    encoder (2026-12-15): passed straight to score() — 'alephbert' (default) or
+    'sts' (module docstring's STS ENCODER section). Composes with dict_only/
+    strip_fodder the same way.
+
+    surface_penalty (2026-12-20): when True, a candidate that IS one of the clue's own
+    literal surface words (is_clue_surface_word(), above) is ALSO pinned to
+    NOT_DICT_TIER_SENTINEL, unless its own mechanism is in SURFACE_WORD_EXEMPT_MECHANISMS
+    ('hidden'/'homograph' — see that constant's docstring for why both must be exempt).
+    Checked BEFORE dict_only so a surface-word decoy that also happens to be a
+    dictionary word (the 2026-12-19 `מחלה` case — a real word, so dict_only alone does
+    not exclude it) is still caught. Same sentinel as dict_only, by design: both
+    represent "not a real candidate for this embedding question," and sharing the floor
+    keeps their relative order a plain mechanism-priority tiebreak rather than inventing
+    a second, uncalibrated scale."""
+    lexmap = _dict_priority_map() if dict_only else None
+    scored = []
+    for i, c in enumerate(cands):
+        if surface_penalty and c.get('mechanism') not in SURFACE_WORD_EXEMPT_MECHANISMS \
+                and is_clue_surface_word(clue_text, c['answer']):
+            s = NOT_DICT_TIER_SENTINEL
+        elif dict_only and lexmap.get(c['answer']) != 1:
+            s = NOT_DICT_TIER_SENTINEL
+        else:
+            fodder = c.get('fodder') if strip_fodder else None
+            s = score(clue_text, c['answer'], fodder=fodder, whiten_scores=whiten_scores,
+                       encoder=encoder)
+        scored.append((s, i, c))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    out = []
+    for s, _i, c in scored:
+        c2 = dict(c)
+        c2['embed_fit'] = s
+        out.append(c2)
+    return out
+
+
+NON_RETRIEVAL_MECHANISMS = {
+    'anagram', 'hidden', 'reversal', 'homograph', 'homophone', 'homophone_vowel',
+    'substitution', 'container', 'charade', 'culture_category', 'pattern',
+}
+
+
+# ---------------------------------------------------------------------------
+# diagnostic, metric names deliberately matching deffit.py's eval_rerank() so the two
+# re-rankers' numbers on the same puzzle are directly comparable, not just similarly
+# shaped. Conditional on recall@N (gold already in candidates.generate()'s pool) —
+# gold is used only to SCORE the outcome after generation, never to generate.
+# ---------------------------------------------------------------------------
+def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder=False,
+                whiten_scores=False, encoder='alephbert', surface_penalty=False):
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+
+    total = recall_hit = 0
+    base_top1 = base_rr = rerank_top1 = rerank_rr = 0
+    moved_up = moved_down = unchanged = 0
+    nr_recall_hit = nr_base_top1 = nr_rerank_top1 = 0
+    surface_decoy_clues = surface_decoy_pins = 0
+    examples = []
+    for line in open(dataset_path):
+        r = json.loads(line)
+        if split and r.get('split') != split:
+            continue
+        if not r.get('answer_raw'):
+            continue
+        total += 1
+        cands = cand_mod.generate(r['clue_text'], r['enum'], max_n=max_n)
+        if surface_penalty:
+            # diagnostic, independent of dict_only/strip_fodder/encoder, and deliberately
+            # computed over EVERY clue (not just recall-hit ones, unlike the MRR numbers
+            # below): how often does a clue's candidate pool contain a surface-word-decoy
+            # candidate at all (excluding the two exempt mechanisms)? Answers "does the
+            # mechanism fire on real data" the same way every other lever here reports
+            # it, separate from whether gold itself was ever in the pool to be rescued.
+            pins = sum(1 for c in cands
+                        if c.get('mechanism') not in SURFACE_WORD_EXEMPT_MECHANISMS
+                        and is_clue_surface_word(r['clue_text'], c['answer']))
+            if pins:
+                surface_decoy_clues += 1
+                surface_decoy_pins += pins
+        gold = cand_mod.norm(r['answer_raw'])
+        answers = [c['answer'] for c in cands]
+        base_rank = answers.index(gold) + 1 if gold in answers else None
+        if base_rank is None:
+            continue
+        recall_hit += 1
+        reranked = rerank(r['clue_text'], cands, dict_only=dict_only,
+                           strip_fodder=strip_fodder, whiten_scores=whiten_scores,
+                           encoder=encoder, surface_penalty=surface_penalty)
+        re_rank = [c['answer'] for c in reranked].index(gold) + 1
+        base_top1 += base_rank == 1
+        rerank_top1 += re_rank == 1
+        base_rr += 1.0 / base_rank
+        rerank_rr += 1.0 / re_rank
+        if re_rank < base_rank:
+            moved_up += 1
+        elif re_rank > base_rank:
+            moved_down += 1
+        else:
+            unchanged += 1
+        # the motivating question (see module docstring): deffit.py's BM25 signal
+        # has never once scored a NON-retrieval-mechanism candidate above zero
+        # (nonretrieval_scored_clues, 0/28 across 4 measurements) because lexical
+        # overlap can't fire without shared vocabulary. Break this clue's gold hit
+        # out by WHICH mechanism found it, so that specific case is visible rather
+        # than averaged away by the retrieval-mechanism hits that dominate recall@N.
+        gold_mechanism = next(c['mechanism'] for c in cands if c['answer'] == gold)
+        if gold_mechanism in NON_RETRIEVAL_MECHANISMS:
+            nr_recall_hit += 1
+            nr_base_top1 += base_rank == 1
+            nr_rerank_top1 += re_rank == 1
+        examples.append((r['clue_number'], r['direction'], gold, gold_mechanism,
+                          base_rank, re_rank))
+    return {
+        'total': total, 'recall_hit': recall_hit,
+        'base_top1': base_top1, 'rerank_top1': rerank_top1,
+        'base_mrr': base_rr / recall_hit if recall_hit else 0.0,
+        'rerank_mrr': rerank_rr / recall_hit if recall_hit else 0.0,
+        'moved_up': moved_up, 'moved_down': moved_down, 'unchanged': unchanged,
+        'nr_recall_hit': nr_recall_hit, 'nr_base_top1': nr_base_top1,
+        'nr_rerank_top1': nr_rerank_top1,
+        'surface_decoy_clues': surface_decoy_clues, 'surface_decoy_pins': surface_decoy_pins,
+        'examples': examples,
+    }
+
+
+# ---------------------------------------------------------------------------
+def selftest():
+    """Checks against a live AlephBERT download — no dev/eval gold data is embedded in
+    this file (same discipline as every other module here), but unlike those modules
+    this one needs no held-out filtering at all: it never trains on anything, so there
+    is nothing of this project's to leak. Requires network access to fetch the model
+    once; if torch/transformers aren't installed, this fails loudly with install
+    instructions rather than silently skipping."""
+    ok = True
+
+    print('--- strip_credit: drops a trailing contributor credit, keeps the clue text ---')
+    stripped = strip_credit('משהו כלשהו (עפ"י יוסי קאופמן)')
+    print(f'  {stripped!r} (expected no credit)')
+    ok &= 'קאופמן' not in stripped
+
+    print("--- score: a clue naming a role ranks the matching homograph above an "
+          "unrelated word (PLAYBOOK.md/SOLVE_PROTOCOL.md's canonical שרה example) ---")
+    s_match = score('מי שרה בבוקר', 'שרה')
+    s_other = score('מי שרה בבוקר', 'שולחן')
+    print(f'  sim(clue, שרה)={s_match:.3f}  sim(clue, שולחן)={s_other:.3f} '
+          f'(expected שרה higher)')
+    ok &= s_match > s_other
+
+    print('--- rerank: promotes the matching candidate, never drops or adds one '
+          '(recall@N over the result is unchanged by construction) ---')
+    cands = [
+        {'answer': 'שולחן', 'mechanism': 'anagram', 'fodder': 'x'},
+        {'answer': 'מכונית', 'mechanism': 'hidden', 'fodder': 'y'},
+        {'answer': 'שרה', 'mechanism': 'pattern', 'fodder': 'z'},
+    ]
+    out = rerank('מי שרה בבוקר', cands)
+    print(f'  first candidate after rerank: {out[0]["answer"]} (expected שרה)')
+    ok &= out[0]['answer'] == 'שרה'
+    same_set = {c['answer'] for c in cands} == {c['answer'] for c in out}
+    print(f'  same answer set and count before/after: '
+          f'{same_set and len(cands) == len(out)} (expected True)')
+    ok &= same_set and len(cands) == len(out)
+    print(f'  embed_fit key attached to every candidate: '
+          f'{all("embed_fit" in c for c in out)} (expected True)')
+    ok &= all('embed_fit' in c for c in out)
+
+    print("--- dict_only: a candidate NOT at lex() priority 1 is pinned to the "
+          "sentinel and cannot outrank a real dictionary word, reproducing then "
+          "fixing 2026-10-29's own regression mode (a non-dict string scoring "
+          "higher by surface overlap) ---")
+    sys.path.insert(0, HERE)
+    import candidates as cand_mod
+    orig_lex = cand_mod.lex
+    # a synthetic lex() so this selftest never depends on which real strings
+    # happen to be priority-2/3 members today: 'שרה' is the plain-dictionary
+    # (priority 1) answer; 'שרהנוי' is a priority-2 (corpus-derived) string that
+    # shares a long literal substring with the clue's own surface, the exact
+    # surface-overlap confound 2026-10-29 found for real.
+    cand_mod.lex = lambda: {'שרה': 1, 'שרהנוי': 2, 'שולחן': 1}
+    try:
+        cands_do = [
+            {'answer': 'שרהנוי', 'mechanism': 'anagram', 'fodder': None},
+            {'answer': 'שרה', 'mechanism': 'pattern', 'fodder': None},
+        ]
+        out_unrestricted = rerank('מי שרה נוי בבוקר', cands_do)
+        out_restricted = rerank('מי שרה נוי בבוקר', cands_do, dict_only=True)
+        print(f'  unrestricted: first={out_unrestricted[0]["answer"]!r} '
+              f'(the surface-overlap confound this reproduces, not asserted either way)')
+        print(f'  dict_only=True: first={out_restricted[0]["answer"]!r} '
+              f'(expected שרה — the only priority-1 candidate)')
+        ok &= out_restricted[0]['answer'] == 'שרה'
+        print(f'  dict_only=True: the excluded candidate is still present, pinned to '
+              f'the sentinel, not dropped: '
+              f'{any(c["answer"] == "שרהנוי" and c["embed_fit"] == NOT_DICT_TIER_SENTINEL for c in out_restricted)} '
+              f'(expected True)')
+        ok &= any(c['answer'] == 'שרהנוי' and c['embed_fit'] == NOT_DICT_TIER_SENTINEL
+                   for c in out_restricted)
+        same_set_do = {c['answer'] for c in cands_do} == {c['answer'] for c in out_restricted}
+        print(f'  same answer set and count before/after (recall@N unchanged): '
+              f'{same_set_do and len(cands_do) == len(out_restricted)} (expected True)')
+        ok &= same_set_do and len(cands_do) == len(out_restricted)
+        print('--- dict_only: a candidate at priority 1 still gets scored by the real '
+              'embedding, not a flat/tied sentinel, so dictionary words are still '
+              'ranked AMONG THEMSELVES by meaning ---')
+        cands_two_dict = [
+            {'answer': 'שולחן', 'mechanism': 'anagram', 'fodder': None},
+            {'answer': 'שרה', 'mechanism': 'pattern', 'fodder': None},
+        ]
+        out_two_dict = rerank('מי שרה בבוקר', cands_two_dict, dict_only=True)
+        print(f'  first candidate: {out_two_dict[0]["answer"]!r} (expected שרה)')
+        ok &= out_two_dict[0]['answer'] == 'שרה'
+        ok &= out_two_dict[0]['embed_fit'] != NOT_DICT_TIER_SENTINEL
+    finally:
+        cand_mod.lex = orig_lex
+
+    print("--- residual_text: drops only the words an anagram fodder span entirely "
+          "covers, mechanically not by guessing (2026-12-11, the anagram-vs-anagram "
+          "gap PR #146 disclosed and did not attempt) ---")
+    clue2d = 'פוחזות אלו צורכות דוקא פחות יין'
+    fodder2d = 'פחותיינ'  # the real fodder candidates.py finds for this real clue
+    span = fodder_span(clue2d, fodder2d)
+    print(f'  fodder_span: {span} (expected (19, 26), the last 7 of 26 letters)')
+    ok &= span == (19, 26)
+    residual = residual_text(clue2d, fodder2d)
+    print(f'  residual_text: {residual!r} (expected the clue minus its last two '
+          f'words, "פחות" and "יין")')
+    ok &= residual == 'פוחזות אלו צורכות דוקא'
+    print(f'  fodder not locatable in this clue falls back to the full '
+          f'(credit-stripped) clue: '
+          f'{residual_text(clue2d, "זזזזזזז") == strip_credit(clue2d)!r} '
+          f'(expected True)')
+    ok &= residual_text(clue2d, 'זזזזזזז') == strip_credit(clue2d)
+
+    print("--- rerank(strip_fodder=True): a locatable fodder changes what text a "
+          "candidate is scored against (not asserting WHICH way the ranking moves — "
+          "measured on real puzzles in DAILY.md, not assumed here); a candidate with "
+          "no fodder is scored identically either way ---")
+    cands_rc = [
+        {'answer': 'יחפניות', 'mechanism': 'anagram', 'fodder': fodder2d},
+        {'answer': 'חיפאיות', 'mechanism': 'anagram', 'fodder': fodder2d},
+    ]
+    out_plain = rerank(clue2d, cands_rc)
+    out_stripped = rerank(clue2d, cands_rc, strip_fodder=True)
+    s_plain = {c['answer']: c['embed_fit'] for c in out_plain}
+    s_stripped = {c['answer']: c['embed_fit'] for c in out_stripped}
+    print(f'  יחפניות: plain={s_plain["יחפניות"]:.3f}  stripped={s_stripped["יחפניות"]:.3f} '
+          f'(expected different)')
+    ok &= s_plain['יחפניות'] != s_stripped['יחפניות']
+    no_fodder = [{'answer': 'שולחן', 'mechanism': 'pattern', 'fodder': None}]
+    same_either_way = (rerank(clue2d, no_fodder)[0]['embed_fit']
+                       == rerank(clue2d, no_fodder, strip_fodder=True)[0]['embed_fit'])
+    print(f'  a candidate with no fodder: identical score plain vs strip_fodder=True: '
+          f'{same_either_way} (expected True)')
+    ok &= same_either_way
+
+    print("--- whiten: a fitted kernel/bias actually transforms a real embedding "
+          "(not a no-op), and score(whiten_scores=True) still returns a valid "
+          "cosine-similarity-shaped number in [-1, 1] ---")
+    import numpy as np
+    kernel, mu = _whitening_kernel_bias(n=64)  # small n here: speed, not the measured number
+    raw = embed('שרה').numpy()
+    wh = whiten(raw, kernel, mu)
+    print(f'  whitening changes the vector: {not np.allclose(raw, wh)} (expected True)')
+    ok &= not np.allclose(raw, wh)
+    s_match_w = score('מי שרה בבוקר', 'שרה', whiten_scores=True)
+    s_other_w = score('מי שרה בבוקר', 'שולחן', whiten_scores=True)
+    print(f'  whitened sim(clue, שרה)={s_match_w:.3f}  sim(clue, שולחן)={s_other_w:.3f} '
+          f'(in-range, not asserting which direction wins — that is a measured '
+          f'question, see DAILY.md, not a selftest assumption)')
+    ok &= -1.0001 <= s_match_w <= 1.0001 and -1.0001 <= s_other_w <= 1.0001
+    print("--- rerank(whiten_scores=True): still never drops/adds a candidate, "
+          "composes with dict_only (a sentinel stays a sentinel, not whitened) ---")
+    out_w = rerank('מי שרה בבוקר', cands, whiten_scores=True)
+    same_set_w = {c['answer'] for c in cands} == {c['answer'] for c in out_w}
+    ok &= same_set_w and len(cands) == len(out_w)
+    print(f'  same answer set and count before/after: {same_set_w} (expected True)')
+    cand_mod.lex = lambda: {'שרה': 1, 'שרהנוי': 2}
+    try:
+        out_dw = rerank('מי שרה נוי בבוקר',
+                         [{'answer': 'שרהנוי', 'mechanism': 'anagram', 'fodder': None},
+                          {'answer': 'שרה', 'mechanism': 'pattern', 'fodder': None}],
+                         dict_only=True, whiten_scores=True)
+        sentinel_untouched = any(c['answer'] == 'שרהנוי' and c['embed_fit'] == NOT_DICT_TIER_SENTINEL
+                                  for c in out_dw)
+        print(f'  dict_only+whiten_scores: excluded candidate still pinned to the exact '
+              f'sentinel, not whitened: {sentinel_untouched} (expected True)')
+        ok &= sentinel_untouched
+    finally:
+        cand_mod.lex = orig_lex
+
+    print("--- encoder='sts': a separate model/cache from the default path, and "
+          "reproduces the same homograph direction as the AlephBERT default (not "
+          "asserting the two AGREE on every case — only that both show SOME "
+          "semantic sensitivity here, per RESEARCH.md's sanity check) ---")
+    s_match_sts = score('מי שרה בבוקר', 'שרה', encoder='sts')
+    s_other_sts = score('מי שרה בבוקר', 'שולחן', encoder='sts')
+    print(f'  sim(clue, שרה)={s_match_sts:.3f}  sim(clue, שולחן)={s_other_sts:.3f} '
+          f'(expected שרה higher)')
+    ok &= s_match_sts > s_other_sts
+    out_sts = rerank('מי שרה בבוקר', cands, encoder='sts')
+    same_set_sts = {c['answer'] for c in cands} == {c['answer'] for c in out_sts}
+    print(f'  rerank(encoder=\'sts\'): first={out_sts[0]["answer"]!r} (expected שרה), '
+          f'same answer set and count: {same_set_sts and len(cands) == len(out_sts)} '
+          f'(expected True)')
+    ok &= out_sts[0]['answer'] == 'שרה' and same_set_sts and len(cands) == len(out_sts)
+    print("--- encoder='sts' + whiten_scores: not defined, raises rather than "
+          "silently scoring something meaningless ---")
+    raised = False
+    try:
+        score('מי שרה בבוקר', 'שרה', encoder='sts', whiten_scores=True)
+    except ValueError:
+        raised = True
+    print(f'  raised ValueError: {raised} (expected True)')
+    ok &= raised
+
+    print("\n--- is_clue_surface_word: True only for a literal whole clue word ---")
+    iw1 = is_clue_surface_word('פרח יפה בגינה ליד הבית', 'פרח')
+    iw2 = is_clue_surface_word('פרח יפה בגינה ליד הבית', 'ורד')
+    print(f'  \'פרח\' in clue: {iw1} (expected True)   \'ורד\' in clue: {iw2} (expected False)')
+    ok &= iw1 and not iw2
+
+    print("--- rerank(surface_penalty=True): a candidate that IS a literal clue word "
+          "gets pinned to the sentinel (NOT re-embedded as if it were real semantic "
+          "fit), promoting a candidate that is actually about the clue's meaning "
+          "(2026-12-20, closes 2026-12-19's own root-caused `מחלה` finding) ---")
+    cands_surf = [
+        {'answer': 'פרח', 'mechanism': 'charade', 'fodder': 'x'},  # decoy: literal clue word
+        {'answer': 'ורד', 'mechanism': 'pattern', 'fodder': 'y'},  # a real flower, not in the clue
+    ]
+    out_surf = rerank('פרח יפה בגינה ליד הבית', cands_surf, surface_penalty=True)
+    pinned = next(c for c in out_surf if c['answer'] == 'פרח')
+    other = next(c for c in out_surf if c['answer'] == 'ורד')
+    print(f'  \'פרח\' pinned to sentinel: {pinned["embed_fit"] == NOT_DICT_TIER_SENTINEL} '
+          f'(expected True)   \'ורד\' scored normally: {other["embed_fit"] != NOT_DICT_TIER_SENTINEL} '
+          f'(expected True)')
+    ok &= pinned['embed_fit'] == NOT_DICT_TIER_SENTINEL and other['embed_fit'] != NOT_DICT_TIER_SENTINEL
+    same_set_surf = {c['answer'] for c in cands_surf} == {c['answer'] for c in out_surf}
+    print(f'  same answer set and count (never drops): {same_set_surf and len(out_surf) == len(cands_surf)} '
+          f'(expected True)')
+    ok &= same_set_surf and len(out_surf) == len(cands_surf)
+
+    print("--- rerank(surface_penalty=True): OFF by default, and composes with "
+          "dict_only (neither sentinel masks the other's own exclusion) ---")
+    out_default = rerank('פרח יפה בגינה ליד הבית', cands_surf)
+    pinned_default = next(c for c in out_default if c['answer'] == 'פרח')
+    print(f'  default (surface_penalty omitted): \'פרח\' NOT pinned: '
+          f'{pinned_default["embed_fit"] != NOT_DICT_TIER_SENTINEL} (expected True)')
+    ok &= pinned_default['embed_fit'] != NOT_DICT_TIER_SENTINEL
+
+    print("--- SURFACE_WORD_EXEMPT_MECHANISMS: a 'hidden' or 'homograph' candidate is "
+          "NOT pinned even though it IS a literal clue word -- penalizing either would "
+          "gut the device whose entire premise is that identity (caught by noticing "
+          "this file's own שרה selftest clue is itself a homograph example, before any "
+          "measurement, not after) ---")
+    cands_exempt = [
+        {'answer': 'שרה', 'mechanism': 'homograph', 'fodder': 'שרה'},
+        {'answer': 'שולחן', 'mechanism': 'anagram', 'fodder': 'x'},
+    ]
+    out_exempt = rerank('מי שרה בבוקר', cands_exempt, surface_penalty=True)
+    homo = next(c for c in out_exempt if c['answer'] == 'שרה')
+    print(f'  homograph שרה (a literal clue word) still gets a real score: '
+          f'{homo["embed_fit"] != NOT_DICT_TIER_SENTINEL} (expected True), '
+          f'ranked first: {out_exempt[0]["answer"] == "שרה"} (expected True)')
+    ok &= homo['embed_fit'] != NOT_DICT_TIER_SENTINEL and out_exempt[0]['answer'] == 'שרה'
+    cands_hidden = [
+        {'answer': 'פרח', 'mechanism': 'hidden', 'fodder': 'פרח'},
+        {'answer': 'ורד', 'mechanism': 'pattern', 'fodder': 'y'},
+    ]
+    out_hidden = rerank('פרח יפה בגינה ליד הבית', cands_hidden, surface_penalty=True)
+    hid = next(c for c in out_hidden if c['answer'] == 'פרח')
+    print(f'  hidden-mechanism \'פרח\' (also a literal clue word) still gets a real '
+          f'score: {hid["embed_fit"] != NOT_DICT_TIER_SENTINEL} (expected True)')
+    ok &= hid['embed_fit'] != NOT_DICT_TIER_SENTINEL
+
+    print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
+    return ok
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        sys.exit(1)
+    cmd = sys.argv[1]
+    if cmd == 'score':
+        whiten_scores = '--whiten' in sys.argv
+        encoder = 'sts' if '--sts' in sys.argv else 'alephbert'
+        rest = [a for a in sys.argv[2:] if a not in ('--whiten', '--sts')]
+        print(f'{score(rest[0], norm(rest[1]), whiten_scores=whiten_scores, encoder=encoder):.4f}')
+    elif cmd == 'rerank':
+        whiten_scores = '--whiten' in sys.argv
+        encoder = 'sts' if '--sts' in sys.argv else 'alephbert'
+        surface_penalty = '--surface-penalty' in sys.argv
+        rest = [a for a in sys.argv[2:]
+                if a not in ('--whiten', '--sts', '--surface-penalty')]
+        clue = rest[0]
+        cands = [{'answer': norm(c), 'mechanism': 'cli', 'fodder': None}
+                  for c in rest[1:]]
+        for c in rerank(clue, cands, whiten_scores=whiten_scores, encoder=encoder,
+                         surface_penalty=surface_penalty):
+            print(f'{c["embed_fit"]:.4f}\t{c["answer"]}')
+    elif cmd == 'eval':
+        flags = {'--dict-only', '--strip-fodder', '--whiten', '--sts', '--surface-penalty'}
+        rest = [a for a in sys.argv[2:] if a not in flags]
+        dict_only = '--dict-only' in sys.argv[2:]
+        strip_fodder = '--strip-fodder' in sys.argv[2:]
+        whiten_scores = '--whiten' in sys.argv[2:]
+        encoder = 'sts' if '--sts' in sys.argv[2:] else 'alephbert'
+        surface_penalty = '--surface-penalty' in sys.argv[2:]
+        path = rest[0]
+        split = rest[1] if len(rest) > 1 else None
+        res = evalrerank(path, split, dict_only=dict_only, strip_fodder=strip_fodder,
+                          whiten_scores=whiten_scores, encoder=encoder,
+                          surface_penalty=surface_penalty)
+        print(f"total clues: {res['total']}   recall_hit: {res['recall_hit']}"
+              f"   dict_only={dict_only}   strip_fodder={strip_fodder}   whiten={whiten_scores}"
+              f"   encoder={encoder}   surface_penalty={surface_penalty}")
+        print(f"base_top1: {res['base_top1']}   rerank_top1: {res['rerank_top1']}")
+        print(f"base_mrr: {res['base_mrr']:.3f}   rerank_mrr: {res['rerank_mrr']:.3f}")
+        print(f"moved_up: {res['moved_up']}   moved_down: {res['moved_down']}   "
+              f"unchanged: {res['unchanged']}")
+        print(f"non-retrieval-mechanism gold hits: {res['nr_recall_hit']}   "
+              f"base_top1: {res['nr_base_top1']}   rerank_top1: {res['nr_rerank_top1']}")
+        if surface_penalty:
+            print(f"surface-decoy clues: {res['surface_decoy_clues']}   "
+                  f"total decoy candidates pinned: {res['surface_decoy_pins']}")
+        for row in res['examples']:
+            print(' ', row)
+    elif cmd == 'selftest':
+        sys.exit(0 if selftest() else 1)
+    else:
+        print(__doc__)
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    os.chdir(ROOT)
+    main()
