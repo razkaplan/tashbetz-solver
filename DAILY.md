@@ -69,9 +69,36 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 
 | **`embed_fit.py` gains `surface_penalty` / CLI `--surface-penalty` (NEW 2026-12-20, offline) — acts directly on 2026-12-19's own root cause ("the encoder rewards a candidate that is a literal substring of the clue's own surface text") instead of another generalization test of the same `sts+dict_only` configuration** | A fresh, independent, FULL 28/28 transcription of 2026-05-29 (bootstrap's 14across worked fully this run, 52/52 puzzles — gold came from the real scrape, clue text from the public CDN image, `grid_tools.py validate` OK, 0/28 enum mismatches against both the grid geometry and the real gold answer lengths). `candidates.py recall` reproduces the canonical **3.6% (1/28)** exactly (mechanical-only and full-defaults identical), confirming the transcription. New `is_clue_surface_word()` pins a candidate to the same sentinel `dict_only` uses when the candidate IS one of the clue's own literal surface words, UNLESS its mechanism is `hidden` or `homograph` (`SURFACE_WORD_EXEMPT_MECHANISMS`) — both devices whose entire premise is that identity; the homograph exemption was caught and added BEFORE any measurement, not after, by noticing this file's own long-standing `שרה`/"מי שרה בבוקר" selftest clue is itself a homograph example (a literal clue word), so an unexempted penalty would have silently broken the project's single most important mechanism's own worked example. **MEASURED on this puzzle's one real recall-hit clue (2D `יחפניות`) across the established configurations: `--dict-only --sts --surface-penalty` MRR 1.000→1.000 (unchanged, same as without the new flag — this clue's own candidates never trip the new check); bare `--surface-penalty` and `--dict-only --surface-penalty` likewise reproduce their own pre-existing numbers exactly (rank 1→15 and 1→2 respectively, the already-diagnosed dictionary-tie residual, which is a different confound this flag is not meant to touch) — composes cleanly with every existing option, changes nothing when it doesn't fire, by construction.** **The new mechanism DOES fire on real data this puzzle, at the default `max_n=25` pool: 2/28 clues, 3 candidates pinned** (15A `שלה`/`שלה` via two anagram-fodder windows, 17A `דובר` via anagram — both literal clue words that are also real dictionary words `dict_only` alone cannot exclude); widening to `max_n=500` finds the same 2 clues/4 pins (one more `שלה`-window variant), not more — a modest, disclosed firing rate, not a sweeping one. Separately confirmed (not scored, since it never changes rank — gold is not among these candidates) that clue 10A (`זה נכון שנפטר מהעולם ללא מחלה, מאחורי הדלת...`, gold `דבריאמת`) independently reproduces 2026-12-19's own exact failure shape: its candidate pool contains charade answers (`הזנמחלה`/`זנהמחלה`) built in part from the clue's own literal word `מחלה` — these are NOT flagged by `is_clue_surface_word` (they are 7-letter concatenations, not equal to the clue's own 4-letter word `מחלה` itself), a deliberate, disclosed scope limit: the check targets a candidate that IS a surface word, not one that merely CONTAINS clue vocabulary as a sub-fragment, to avoid over-aggressively pinning legitimate charade candidates that happen to share a syllable with the clue. **Research (RESEARCH.md): Hagström et al., "Language Model Re-rankers are Fooled by Lexical Similarities" (FEVER 2025, arXiv:2502.17036), fetched and read directly, formalizes exactly this failure class in a different domain (fact-verification reranking) as "distractors" — non-gold passages with high surface overlap with the query — and finds LM rerankers can underperform plain BM25 specifically on distractor-heavy samples. Transfer: real and directly confirming — today's `מחלה`/`דבריאמת` case is a specific instance of a now-published general phenomenon, not a one-off quirk of this Hebrew model or this one clue; the broader candidate-generation/Hebrew-morphology sweep (same queries as 7+ prior runs) again surfaced nothing new.** New selftest (4 cases: `is_clue_surface_word` basic truth table; a literal-clue-word decoy gets pinned and a genuine candidate is promoted, with the answer SET unchanged; off by default; both exempt mechanisms still get real scores) + all 6 affected selftests (`embed_fit.py`, `candidates.py`, `lexicon.py`, `retrieve_defs.py`, `substitutions.py`, `prove.py`) re-run clean | not yet a target — a real, selftest-proven, root-caused fix that composes cleanly with every prior configuration; FLAT on this puzzle's own recall@N/MRR (the one recall-hit clue never trips the new check), so today's evidence is that the mechanism fires and behaves correctly, not that it moves this specific puzzle's score — a puzzle where a surface-word decoy actually competes with gold in the same slot is the concrete next check, see log |
 
+| **`embed_fit.py` gains `encoder='hallelu'` / CLI `--hallelu` (NEW 2026-12-21, offline) — a THIRD encoder, testing whether a newer/bigger-corpus Hebrew MLM model (HalleluBERT, LREC 2026, ~49GB pretraining vs AlephBERT's ~10GB) fixes the mean-pooling anisotropy problem WITHOUT `sts`'s explicit sentence-similarity fine-tuning, isolating "model scale/recency" from "training objective" as two different candidate explanations for the standing regression** | Research (RESEARCH.md) found and confirmed reachable (`HalleluBERT/HalleluBERT_base`, no auth, standard `transformers` RoBERTa). OUT-OF-BAND spot check (same discipline as 2026-12-15) came back NEGATIVE, not positive: mean-pooled HalleluBERT scores שמח/עצוב (antonyms, 0.868) ABOVE שמח/מאושר (synonyms, 0.850) — wrong direction — and מלך/שליט (0.855) barely above מלך/בננה (0.828), a much smaller gap than bare AlephBERT shows on the SAME pairs, measured side by side this run (0.740 vs 0.681; 0.681 vs 0.502, right direction, bigger gaps both times). Wired in anyway (mean-pooled like `alephbert`, own loader/cache, 4 new selftest cases, all pass) to get a real on-task number rather than stop at the spot check. A fresh, independent, FULL 28/28 transcription of 2026-05-29 (`grid_tools.py validate` OK, `build_dataset.py` 0 len mismatches/0 missing against real bootstrapped 14across gold, `candidates.py recall --no-culture --no-retrieval` reproduces the canonical **3.6% (1/28)** exactly). **MEASURED on the one real recall-hit clue (2D `יחפניות`): `--dict-only --hallelu` MRR 1.000→0.500 (rank 1→2) — a REGRESSION, not the no-op `--dict-only --sts` produces on this same clue; bare `--hallelu` (no dict_only): MRR 1.000→0.040 (rank 1→25), WORSE than bare `alephbert`'s own standing regression on this exact clue (1.000→0.067, rank 1→15).** `--surface-penalty` changes nothing (this clue's candidates never trip that check, same as `sts`). AUDITED: `lexicon.held_out_answers()`/`retrieve_defs.held_out()` both re-confirmed to block all 28 of this puzzle's own gold answers; no forbidden reads (gold via bootstrap's real 14across scrape, clue text from the public CDN image only); no implausible jump (every number here is WORSE than the standing baseline, the opposite direction a leak would produce); all 6 affected selftests re-run clean | not yet a target — a real, falsified hypothesis (newer/bigger Hebrew MLM pretraining alone does not fix, and on both tests here makes WORSE, the anisotropy problem `sts`'s sentence-similarity fine-tuning fixed): MLM scale/recency is not a substitute for an explicit sentence-similarity training objective for this module's use case; `sts` remains this module's best-measured encoder; see log |
+
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
-Last lever added (2026-12-20): **`embed_fit.py` gains `surface_penalty` — acts directly
+Last lever added (2026-12-21): **`embed_fit.py` gains a THIRD encoder,
+`encoder='hallelu'` — HalleluBERT (LREC 2026), a newer/bigger-corpus (~49GB vs
+AlephBERT's ~10GB) Hebrew MLM model, tested as a bare mean-pooled swap-in to isolate
+"does more/newer Hebrew pretraining data alone fix the anisotropy problem" from
+`sts`'s own explicit sentence-similarity fine-tuning.** MEASURED NEGATIVE, both at the
+out-of-band spot-check stage (wrong-direction/near-zero separation on general
+synonym/antonym pairs, worse than bare AlephBERT on the identical pairs measured side
+by side) and on the real on-task number: `--dict-only --hallelu` REGRESSES this
+puzzle's one recall-hit clue (2D `יחפניות`, MRR 1.000→0.500, rank 1→2) where
+`--dict-only --sts` leaves it unchanged; bare `--hallelu` (1.000→0.040, rank 1→25) is
+WORSE than bare `alephbert`'s own standing regression (1.000→0.067, rank 1→15) on the
+same clue. A freshly, fully (28/28) re-transcribed 2026-05-29 via a real 14across
+bootstrap (`grid_tools.py validate` OK, `build_dataset.py` 0 mismatches,
+`candidates.py recall` reproduces the canonical 3.6% (1/28) exactly) underlies the
+measurement. Falsifies a concrete, specific hypothesis rather than leaving it untested:
+MLM pretraining scale/recency is not a substitute for an explicit sentence-similarity
+training objective here; `sts` remains this module's best-measured encoder. Wired in
+fully (own loader/cache, 4 new selftest cases, all pass) rather than stopping at the
+negative spot check, to get a real evalrerank() number matching how every other
+encoder option here has been measured. Branched from `origin/daily/2026-12-20-work`
+(PR #156, the real chain tip), not stale `main` (frozen since 2026-08-30, 150+ open
+PRs — did not touch the backlog itself, only the project owner can merge; see this
+run's own log entry for a structural flag on how large that backlog has now grown).
+See log for the full transcription/audit trail.
+
+Previous lever (2026-12-20): **`embed_fit.py` gains `surface_penalty` — acts directly
 on 2026-12-19's own root-caused finding ("the encoder rewards a candidate that is a
 literal substring of the clue's own surface text") instead of another generalization
 test of the existing `sts+dict_only` configuration.** A candidate equal to one of the
@@ -12966,3 +12993,146 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   into `bootstrap.sh` (open since 2026-12-16); did not act on the 150+-PR backlog
   beyond branching from the latest chain tip (`daily/2026-12-19-work`, PR #155), as
   every recent run has; did not merge or otherwise act on any PR.
+- 2026-12-21: **`embed_fit.py` gains a THIRD encoder, `encoder='hallelu'` — HalleluBERT
+  (Scheible-Schmitt, LREC 2026, arXiv:2510.21372), a newer/bigger-corpus Hebrew RoBERTa
+  MLM model — tested as a bare mean-pooled swap-in to isolate whether MORE/NEWER Hebrew
+  pretraining data alone fixes the mean-pooling anisotropy problem, as distinct from
+  `sts`'s own explicit sentence-similarity fine-tuning objective.** Chose this over
+  2026-12-20's own two named next steps (finding a puzzle where a surface-word decoy
+  directly competes with gold; extending the check to flag a candidate that merely
+  CONTAINS clue vocabulary) because today's RESEARCH pass surfaced a concrete, testable,
+  falsifiable alternative hypothesis about the module's actual encoder choice, which
+  this queue has not directly addressed since 2026-12-15 introduced `sts`.
+
+  STRUCTURAL FLAG, read before the lever: `gh api repos/razkaplan/tashbetz-solver/pulls`
+  shows **156 open PRs** (#1 through #156), **zero merged since 2026-08-30** — nearly
+  four months. `main` is still frozen at the pre-solver-work state (the latest commits
+  on `main` are SEO/site work unrelated to this runbook). Every daily session since has
+  correctly branched from the previous day's branch rather than stale `main` (this run
+  did too: `daily/2026-12-21-work` off `origin/daily/2026-12-20-work`, PR #156), which is
+  why the WORK keeps compounding even though `main` does not — but the backlog itself has
+  now been flagged in this log at least 11 times (2026-10-20 onward) with no change,
+  because only the project owner can merge or close a PR. Not actionable from inside a
+  session; flagging again here for the record, and separately pushing a direct
+  notification to the project owner this run (outside the PR itself), since 11 identical
+  in-PR flags have not reached them.
+
+  BOOTSTRAP: `./bootstrap.sh --dev-only` succeeded FULLY this run — 52/52 puzzles, 1,457
+  clues, real crowd `by_date` data, no 14across bot-wall. Reverted the smaller
+  `substitutions.json` rebuild (445 vs the committed 2,220+ head words) via `git checkout
+  --` per the standing warning, confirmed via `git diff --stat` that only that one file
+  was touched by bootstrap.
+
+  RESEARCH (full entries in RESEARCH.md). "cryptic crossword definition fit reranking
+  embedding model 2026 candidate scoring": nothing new for 2026 specifically; the same
+  paper family logged since 2026-08-06, plus Hill et al. 2016's older reverse-dictionary
+  embedding-ranking paper (non-cryptic, already adjacent to this project's own approach,
+  not new information). "Hebrew sentence embedding model dictionary word similarity bias
+  lexical overlap decoy 2026" surfaced **HalleluBERT** — checked directly, not assumed:
+  real, MIT-licensed, `HalleluBERT/HalleluBERT_base` on HuggingFace, confirmed reachable
+  from this sandbox with no auth, standard `transformers` RoBERTa (no `trust_remote_code`
+  needed). Trained on ~49GB (HeDC4 + he-wikipedia) vs AlephBERT's ~10GB (2020) — a
+  plausible, concrete "bigger/newer Hebrew corpus" lever distinct from `sts`'s own
+  sentence-similarity-tuning lever, and unlike `sts` a bare MLM checkpoint, so testing it
+  isolates one variable (pretraining corpus) from the other (training objective).
+
+  OUT-OF-BAND SPOT CHECK, same discipline 2026-12-15 used before deciding whether to
+  wire `sts` in — run and judged BEFORE any code change: mean-pooled HalleluBERT scores
+  `שמח`/`עצוב` (antonyms) at 0.868, ABOVE `שמח`/`מאושר` (synonyms) at 0.850 — the WRONG
+  direction — and `מלך`/`שליט` (synonyms, 0.855) only barely above `מלך`/`בננה`
+  (unrelated, 0.828). Measured bare `alephbert` on the IDENTICAL four pairs side by side
+  for a fair comparison (not available in this module's own docstring before now):
+  0.740 vs 0.681 (right direction, 0.06 gap) and 0.681 vs 0.502 (right direction, 0.18
+  gap) — bare AlephBERT shows MORE semantic separation, in the correct direction both
+  times, than HalleluBERT. A genuinely surprising negative result at the cheapest
+  possible checkpoint, disclosed plainly rather than quietly dropped.
+
+  IMPLEMENTATION (despite the negative spot check — see HONEST READ below for why this
+  was still worth doing). `solver/embed_fit.py` gained: `HALLELU_MODEL_ID`;
+  `_load_hallelu()`/`embed_hallelu()` (own lazy loader and `lru_cache`, never sharing
+  `_MODEL`/`_STS_MODEL`'s state); `score(encoder='hallelu')` — mean-pooled exactly like
+  the `alephbert` path (AutoModel, not sentence-transformers — HalleluBERT has no
+  sentence-transformers release), `whiten_scores` raises `ValueError` for it too, same
+  reason as `sts` (the fitted kernel/bias are AlephBERT-specific); `rerank()`/
+  `evalrerank()` docstrings updated; CLI `--hallelu` on `score`/`rerank`/`eval`. 4 new
+  selftest cases (the canonical `שרה` worked example under `encoder='hallelu'`, a
+  `rerank()` round-trip preserving the answer set, and the `whiten_scores` ValueError) —
+  all pass, since this one worked example happens to score correctly even though the
+  broader spot check does not (disclosed in the selftest's own print strings, not
+  asserted as if it were a general property). `python3 solver/embed_fit.py selftest`:
+  ALL PASSED (18 checks total, 14 pre-existing + 4 new).
+
+  TRANSCRIPTION: independently transcribed 2026-05-29 from scratch directly from
+  `data/images/2026-05-28.jpg`, cropping and zooming the two side-by-side clue columns
+  (the solution grid's box sits between them, splitting the printed `אופקי`/`אנכי`
+  clue text across two visually separate blocks — the same standing column-layout this
+  file has documented since 2026-08-16). Validated every one of the 28 enum sums against
+  `data/grids/2026-05-29.json`'s own GRID-DERIVED slot lengths (`solver/grid_tools.py
+  validate`) BEFORE touching any gold answer: **OK, 0/28 mismatches** — including
+  correctly resolving the standing clue-13-across column-wrap ambiguity (2026-12-17 had
+  to drop this exact clue over it) by locating its continuation at the very top of the
+  next column (`בני טוב` + `כמלחין`, enum (4), matching the grid-derived slot exactly)
+  rather than guessing. `python3 solver/build_dataset.py` then joined this transcription
+  against bootstrap's real `data/answers/by_date/2026-05-29.json`: **0 len mismatches, 0
+  missing answers** across all 28 rows. `python3 solver/candidates.py recall
+  data/dataset/clues.jsonl dev --no-culture --no-retrieval`: **3.6% (1/28)**, the exact
+  canonical number this puzzle has reproduced in every independent transcription since
+  2026-08-06 — strong, mechanical confirmation the transcription is correct before any
+  new code was measured against it.
+
+  MEASURED (executed, not estimated) on this fresh transcription, torch+transformers
+  installed fresh this run (confirmed reachable from this sandbox with no auth, same as
+  every run since 2026-12-10 that has tried): on the one real recall-hit clue (2D
+  `יחפניות`, gold already rank 1 before reranking) —
+  - `--dict-only --sts` (today's established baseline, no new flag): MRR **1.000→1.000,
+    unchanged** — reproduces the standing property exactly.
+  - `--dict-only --hallelu`: MRR **1.000→0.500 (rank 1→2) — A REGRESSION**, not a no-op
+    like `sts` on this same clue/candidate pool.
+  - bare `--hallelu` (no dict_only): MRR **1.000→0.040 (rank 1→25)** — WORSE than bare
+    `alephbert`'s own standing regression on this exact clue (1.000→0.067, rank 1→15),
+    measured side by side this run for a fair comparison.
+  - `--dict-only --hallelu --surface-penalty`: identical to `--dict-only --hallelu`
+    (MRR 1.000→0.500, 2 surface-decoy clues/3 pins, same as the `sts` run) — this clue's
+    own candidates never trip the surface check, composing cleanly, by construction,
+    same as every other encoder.
+
+  AUDIT (mandatory gate). `lexicon.held_out_answers()` and `retrieve_defs.held_out()`
+  both directly re-confirmed (computed set difference, not assumed) to block all 28 of
+  this puzzle's own gold answers (`gold_norm - blocked` empty for both). No forbidden
+  reads: 14across read only through bootstrap's own sanctioned scrape; clue text
+  transcribed solely from the public Haaretz CDN image; no verbatim clue-text search, no
+  solution site, no other image reads. `embed_fit.py` carries zero leak surface by
+  construction (a frozen pretrained model that never saw this project's gold answers —
+  same property every prior dated addition here already established). No implausible
+  jump to explain: every number this run produced is WORSE than (or, for
+  `surface_penalty`, identical to) the standing baseline — the opposite direction a leak
+  would produce, so there is nothing here that could be a leak. All 6 affected selftests
+  (`embed_fit.py` incl. 4 new cases, `candidates.py`, `lexicon.py`, `retrieve_defs.py`,
+  `substitutions.py`, `prove.py` — the last with its one pre-existing, `git
+  stash`-confirmed unrelated `is_homophone` failure, unchanged, exit code 0) re-run
+  clean.
+
+  HONEST READ: a clean, falsified, well-evidenced NEGATIVE result on a concrete,
+  specific hypothesis, not an untested lead left on the queue. A newer, bigger-corpus,
+  Hebrew-specific MLM model does NOT fix — and on both the cheap spot check and the real
+  on-task measurement, makes WORSE — the anisotropy problem `sts`'s sentence-similarity
+  fine-tuning actually fixed in 2026-12-15. This narrows, not just adds to, the standing
+  diagnosis: the fix that worked was the TRAINING OBJECTIVE (pulling semantically
+  similar sentences together), not pretraining corpus size or recency — a future lever
+  on this module should look for a Hebrew model with STS/NLI fine-tuning, not merely a
+  bigger or newer MLM checkpoint. Wired the encoder in fully (rather than stopping at
+  the negative spot check) specifically so this is a measured, selftested, falsified
+  claim rather than an abandoned hunch — matching how every other encoder option here
+  has been treated, positive or negative.
+
+  NOT DONE, honestly: did not find a puzzle/clue where a surface-word decoy directly
+  competes with gold in the same slot (2026-12-20's own named next step, still open —
+  today's own puzzle's firing clues are the same 2 non-recall-hit ones 2026-12-20 found,
+  since this is the identical transcription/corpus state); did not extend
+  `is_clue_surface_word` to flag a candidate that merely CONTAINS clue vocabulary
+  (2026-12-20's other named next step, also still open); did not fold
+  `scraper/crawl_defs.py` into `bootstrap.sh` (open since 2026-12-16); did not act on the
+  150+-PR backlog beyond branching from the latest chain tip and flagging it above (only
+  the project owner can merge or close a PR — pushed a direct notification this run
+  rather than relying on an 11th identical in-log flag); did not merge or otherwise act
+  on any PR.

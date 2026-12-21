@@ -4563,3 +4563,60 @@ exemption was caught and added BEFORE measurement, not after: this file's own
 whose candidate IS a literal clue word — a penalty without that exemption would have
 silently regressed the project's single most important mechanism's own worked example.
 See DAILY.md for the measurement, audit, and honest (flat-on-this-puzzle) result.
+
+## 2026-12-21
+
+**"cryptic crossword definition fit reranking embedding model 2026 candidate scoring"
+(general search, this run's first question).** Nothing new on reranking/candidate
+scoring in 2026 specifically. Surfaced only the Hill et al. 2016 reverse-dictionary
+paper (non-cryptic, embedding-ranks-candidates, correct answer in top-10 62% of the
+time on long clues — already adjacent to, not new information for, this project's own
+`embed_fit.py`/`deffit.py` approach) and the same 2412.09012/2104.08620 family logged
+repeatedly since 2026-08-06. **Transfer: none new.**
+
+**"Hebrew sentence embedding model dictionary word similarity bias lexical overlap
+decoy 2026" — surfaced a genuinely new, checkable lead: HalleluBERT** (Scheible-Schmitt,
+"HalleluBERT: Let Every Token That Has Meaning Bear Its Weight," LREC 2026,
+arXiv:2510.21372). Checked directly, not assumed from the abstract: a RoBERTa-style
+Hebrew encoder, MIT-licensed, trained on ~49GB (HeDC4 + he-wikipedia) — roughly 5x
+`biu-nlp/alephbert-base`'s training data (AlephBERT, 2020, ~10GB) — reported to beat
+both monolingual and multilingual baselines on NER/sentiment. Confirmed reachable from
+this sandbox with no auth (`HalleluBERT/HalleluBERT_base`, standard `transformers`
+RoBERTa, no `trust_remote_code`). **Transfer looked real**: a newer, bigger-corpus,
+Hebrew-specific base model is exactly the kind of lead this module's own 2026-12-15 STS
+section was built from (a different, better-suited pretrained model), and unlike that
+section's `sentence_transformers_alephbertgimmel_small`, HalleluBERT is a bare MLM
+checkpoint with no sentence-similarity fine-tuning at all — a cleaner test of "does a
+newer/bigger Hebrew corpus alone fix the anisotropy problem" in isolation from
+STS-tuning.
+
+**Checked OUT OF BAND before wiring anything in (same discipline as 2026-12-15's own
+spot check)**: mean-pooled HalleluBERT scored שמח/עצוב (antonyms, 0.868) ABOVE
+שמח/מאושר (synonyms, 0.850) — the WRONG direction — and מלך/שליט (synonyms, 0.855) only
+barely above מלך/בננה (unrelated, 0.828), a far smaller gap than bare mean-pooled
+AlephBERT shows on the IDENTICAL pairs, measured side by side this run for a fair
+comparison: 0.740 vs 0.681 (right direction, 0.06 gap) and 0.681 vs 0.502 (right
+direction, 0.18 gap). **The newer/bigger/Hebrew-specific MLM model is WORSE than the
+older, smaller one on this spot check, not better** — a genuinely surprising result
+worth disclosing plainly rather than quietly dropping. Wired in anyway (`encoder=
+'hallelu'`, mean-pooled like the `alephbert` path, own loader/cache, selftested — 4 new
+checks, all pass) to get a real `evalrerank()` number on this project's own data rather
+than stopping at the spot check, matching how every other encoder option here has been
+measured. **MEASURED on a freshly transcribed 2026-05-29** (28/28 clues, `grid_tools.py
+validate` 0 mismatches, `build_dataset.py` 0 len mismatches/0 missing against real
+bootstrapped 14across gold, `candidates.py recall --no-culture --no-retrieval` exactly
+reproduces the canonical 3.6%/1-of-28 baseline): `--dict-only --hallelu`: MRR
+**1.000->0.500** (rank 1->2) — a REGRESSION, not a no-op; bare `--hallelu` (no
+dict_only): MRR **1.000->0.040** (rank 1->25), worse than bare `alephbert`'s own
+standing regression on this exact clue (1.000->0.067, rank 1->15). `--surface-penalty`
+changes nothing (this clue's candidates never trip that check, as with `sts`). See
+DAILY.md for the full measurement, audit (held-out blocking re-confirmed, no forbidden
+reads, all 6 affected selftests clean) and honest read: **HalleluBERT does not fix, and
+on both the spot check and the real measurement makes WORSE, the mean-pooling
+anisotropy problem `sts`'s explicit sentence-similarity fine-tuning fixed in 2026-12-15.
+MLM pretraining scale/recency is not a substitute for a sentence-similarity training
+objective** for this specific use (embedding a short clue/candidate pair for cosine
+similarity) — a concrete, falsifiable, now-falsified hypothesis about what would improve
+this module, not just an untested lead left on the queue. Do not re-attempt a bare,
+mean-pooled "swap in a newer Hebrew MLM model" lever without an explicit
+sentence-similarity fine-tuning step; `sts` remains this module's best-measured encoder.

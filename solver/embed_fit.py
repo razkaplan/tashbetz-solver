@@ -120,10 +120,38 @@ such a candidate to the same sentinel `dict_only` uses, exempting the two mechan
 (`hidden`, `homograph`) whose entire premise is that a literal clue word IS legitimately
 the answer — see `is_clue_surface_word()` and `SURFACE_WORD_EXEMPT_MECHANISMS`.
 
+HALLELUBERT ENCODER (2026-12-21, this run's lever — `encoder='hallelu'` / CLI
+`--hallelu`; NEGATIVE, see DAILY.md): RESEARCH.md's search this run found HalleluBERT
+(Scheible-Schmitt, LREC 2026, arXiv:2510.21372) — a RoBERTa-style Hebrew encoder trained
+on 49GB (HeDC4 + he-wiki), newer and on far more text than `biu-nlp/alephbert-base`
+(2020, ~10GB), reported to beat both monolingual and multilingual baselines on NER/
+sentiment. Confirmed reachable from this sandbox with no auth
+(`HalleluBERT/HalleluBERT_base`, standard transformers RoBERTa, no `trust_remote_code`).
+A newer, bigger-corpus, Hebrew-specific base model looked like a plausible second lever
+alongside (or instead of) STS-tuning for the same mean-pooling-anisotropy problem
+2026-12-15's docstring section names.
+
+The OUT-OF-BAND spot check (same discipline as 2026-12-15, checked BEFORE deciding
+whether to wire this in) came back WORSE than bare AlephBERT, not better: mean-pooled
+HalleluBERT scored שמח/עצוב (antonyms) at 0.868 ABOVE שמח/מאושר (synonyms) at 0.850 —
+the wrong direction — and מלך/שליט (synonyms, 0.855) barely above מלך/בננה (unrelated,
+0.828), a much smaller gap than bare mean-pooled AlephBERT shows on the identical pairs
+(0.740 vs 0.681, and 0.681 vs 0.502 — right direction, bigger gaps, measured side by
+side this run, see RESEARCH.md). A newer/bigger/Hebrew-specific MLM pretraining corpus
+did not fix — and on this small spot check, made WORSE — the anisotropy problem that
+2026-12-15's STS-tuning fix actually addressed; MLM scale is not a substitute for an
+explicit sentence-similarity training objective. Wired in anyway (rather than stopping
+at the spot check) to get a real evalrerank() number on this project's own data, matching
+every other encoder option here — see DAILY.md for that measurement. Mean-pooled like
+the `alephbert` path (AutoModel, not sentence-transformers — HalleluBERT has no
+sentence-transformers release), own loader/cache, never mixed with the other two
+models' objects. `whiten_scores` is not defined for `encoder='hallelu'` either, for the
+same reason as `sts`: the fitted kernel/bias are AlephBERT-specific.
+
 CLI:
-  python3 solver/embed_fit.py score "<clue text>" <candidate> [--whiten] [--sts]
-  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten] [--sts] [--surface-penalty]
-  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten] [--sts] [--surface-penalty]
+  python3 solver/embed_fit.py score "<clue text>" <candidate> [--whiten] [--sts|--hallelu]
+  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten] [--sts|--hallelu] [--surface-penalty]
+  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten] [--sts|--hallelu] [--surface-penalty]
   python3 solver/embed_fit.py selftest
 """
 import sys, os, re, json
@@ -134,6 +162,7 @@ ROOT = os.path.dirname(HERE)
 FIN = str.maketrans('ךםןףץ', 'כמנפצ')
 MODEL_ID = 'biu-nlp/alephbert-base'
 STS_MODEL_ID = 'imvladikon/sentence_transformers_alephbertgimmel_small'
+HALLELU_MODEL_ID = 'HalleluBERT/HalleluBERT_base'
 
 
 def norm(s):
@@ -205,6 +234,42 @@ def embed_sts(text):
     """STS-tuned sentence embedding for `text` (numpy array). Cached like embed()."""
     model = _load_sts()
     return model.encode(text, convert_to_numpy=True, show_progress_bar=False)
+
+
+_HALLELU_MODEL = None
+
+
+def _load_hallelu():
+    """Lazy-loads HalleluBERT (see module docstring's HALLELUBERT ENCODER section) —
+    a plain transformers RoBERTa checkpoint, mean-pooled the same way as _load()'s
+    AlephBERT, but its own separate model/tokenizer objects and cache, never mixed
+    with _MODEL or _STS_MODEL."""
+    global _HALLELU_MODEL
+    if _HALLELU_MODEL is not None:
+        return _HALLELU_MODEL
+    try:
+        import torch
+        from transformers import AutoTokenizer, AutoModel
+    except ImportError as e:
+        raise RuntimeError(
+            "embed_fit.py's --hallelu/encoder='hallelu' path needs torch+transformers "
+            "(pip install torch transformers). See this module's docstring.") from e
+    tok = AutoTokenizer.from_pretrained(HALLELU_MODEL_ID)
+    model = AutoModel.from_pretrained(HALLELU_MODEL_ID)
+    model.eval()
+    _HALLELU_MODEL = (tok, model, torch)
+    return _HALLELU_MODEL
+
+
+@lru_cache(maxsize=4096)
+def embed_hallelu(text):
+    """Mean-pooled last hidden state for `text` under HalleluBERT. Cached like embed()."""
+    tok, model, torch = _load_hallelu()
+    with torch.no_grad():
+        enc = tok(text, return_tensors='pt', truncation=True, max_length=64)
+        out = model(**enc)
+        vec = out.last_hidden_state.mean(dim=1).squeeze(0)
+    return vec
 
 
 WHITENING_BACKGROUND_N = 512
@@ -291,12 +356,14 @@ def score(clue_text, candidate, fodder=None, whiten_scores=False, encoder='aleph
     unwhitened behavior, unchanged. Independent of fodder/dict_only; composes
     with either, EXCEPT encoder='sts' (see below).
 
-    encoder (2026-12-15): 'alephbert' (default, unchanged) uses the original
-    mean-pooled biu-nlp/alephbert-base path. 'sts' uses the STS-tuned sentence-
+    encoder (2026-12-15, extended 2026-12-21): 'alephbert' (default, unchanged) uses the
+    original mean-pooled biu-nlp/alephbert-base path. 'sts' uses the STS-tuned sentence-
     transformers model instead (module docstring's STS ENCODER section) — a
-    different model, loaded and cached separately via embed_sts(). whiten_scores
-    is not defined for encoder='sts' (the fitted kernel/bias are AlephBERT-
-    specific) and raises ValueError rather than silently scoring something
+    different model, loaded and cached separately via embed_sts(). 'hallelu' uses
+    HalleluBERT (module docstring's HALLELUBERT ENCODER section), mean-pooled the
+    same way as 'alephbert' but a separate model/cache via embed_hallelu(). whiten_scores
+    is not defined for encoder='sts' or encoder='hallelu' (the fitted kernel/bias are
+    AlephBERT-specific) and raises ValueError rather than silently scoring something
     meaningless."""
     if encoder == 'sts':
         if whiten_scores:
@@ -308,8 +375,18 @@ def score(clue_text, candidate, fodder=None, whiten_scores=False, encoder='aleph
         b = embed_sts(candidate)
         denom = float(np.linalg.norm(a) * np.linalg.norm(b))
         return float(np.dot(a, b)) / denom if denom else 0.0
+    if encoder == 'hallelu':
+        if whiten_scores:
+            raise ValueError("whiten_scores is not defined for encoder='hallelu' "
+                              "(the fitted kernel/bias are AlephBERT-specific)")
+        import torch.nn.functional as F
+        text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
+        a = embed_hallelu(text)
+        b = embed_hallelu(candidate)
+        return F.cosine_similarity(a, b, dim=0).item()
     if encoder != 'alephbert':
-        raise ValueError(f"unknown encoder {encoder!r} (expected 'alephbert' or 'sts')")
+        raise ValueError(
+            f"unknown encoder {encoder!r} (expected 'alephbert', 'sts', or 'hallelu')")
     _, _, torch = _load()
     import torch.nn.functional as F
     text = residual_text(clue_text, fodder) if fodder else strip_credit(clue_text)
@@ -479,9 +556,10 @@ def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=
     there is nothing to whiten) — composes with dict_only/strip_fodder the same
     way strip_fodder already does. Not valid with encoder='sts' (score() raises).
 
-    encoder (2026-12-15): passed straight to score() — 'alephbert' (default) or
-    'sts' (module docstring's STS ENCODER section). Composes with dict_only/
-    strip_fodder the same way.
+    encoder (2026-12-15, extended 2026-12-21): passed straight to score() —
+    'alephbert' (default), 'sts' (module docstring's STS ENCODER section), or
+    'hallelu' (HALLELUBERT ENCODER section). Composes with dict_only/strip_fodder
+    the same way.
 
     surface_penalty (2026-12-20): when True, a candidate that IS one of the clue's own
     literal surface words (is_clue_surface_word(), above) is ALSO pinned to
@@ -795,6 +873,31 @@ def selftest():
     print(f'  raised ValueError: {raised} (expected True)')
     ok &= raised
 
+    print("--- encoder='hallelu': a third, separate model/cache, mean-pooled like "
+          "'alephbert' but HalleluBERT's own weights (2026-12-21); passes the same "
+          "canonical שרה worked example, even though a BROADER spot check (RESEARCH.md, "
+          "DAILY.md) found it weaker than bare AlephBERT on unrelated pairs — not "
+          "asserted here, only this one worked example ---")
+    s_match_hl = score('מי שרה בבוקר', 'שרה', encoder='hallelu')
+    s_other_hl = score('מי שרה בבוקר', 'שולחן', encoder='hallelu')
+    print(f'  sim(clue, שרה)={s_match_hl:.3f}  sim(clue, שולחן)={s_other_hl:.3f} '
+          f'(expected שרה higher)')
+    ok &= s_match_hl > s_other_hl
+    out_hl = rerank('מי שרה בבוקר', cands, encoder='hallelu')
+    same_set_hl = {c['answer'] for c in cands} == {c['answer'] for c in out_hl}
+    print(f'  rerank(encoder=\'hallelu\'): first={out_hl[0]["answer"]!r} (expected שרה), '
+          f'same answer set and count: {same_set_hl and len(cands) == len(out_hl)} '
+          f'(expected True)')
+    ok &= out_hl[0]['answer'] == 'שרה' and same_set_hl and len(cands) == len(out_hl)
+    print("--- encoder='hallelu' + whiten_scores: not defined, raises ---")
+    raised_hl = False
+    try:
+        score('מי שרה בבוקר', 'שרה', encoder='hallelu', whiten_scores=True)
+    except ValueError:
+        raised_hl = True
+    print(f'  raised ValueError: {raised_hl} (expected True)')
+    ok &= raised_hl
+
     print("\n--- is_clue_surface_word: True only for a literal whole clue word ---")
     iw1 = is_clue_surface_word('פרח יפה בגינה ליד הבית', 'פרח')
     iw2 = is_clue_surface_word('פרח יפה בגינה ליד הבית', 'ורד')
@@ -865,15 +968,15 @@ def main():
     cmd = sys.argv[1]
     if cmd == 'score':
         whiten_scores = '--whiten' in sys.argv
-        encoder = 'sts' if '--sts' in sys.argv else 'alephbert'
-        rest = [a for a in sys.argv[2:] if a not in ('--whiten', '--sts')]
+        encoder = 'sts' if '--sts' in sys.argv else ('hallelu' if '--hallelu' in sys.argv else 'alephbert')
+        rest = [a for a in sys.argv[2:] if a not in ('--whiten', '--sts', '--hallelu')]
         print(f'{score(rest[0], norm(rest[1]), whiten_scores=whiten_scores, encoder=encoder):.4f}')
     elif cmd == 'rerank':
         whiten_scores = '--whiten' in sys.argv
-        encoder = 'sts' if '--sts' in sys.argv else 'alephbert'
+        encoder = 'sts' if '--sts' in sys.argv else ('hallelu' if '--hallelu' in sys.argv else 'alephbert')
         surface_penalty = '--surface-penalty' in sys.argv
         rest = [a for a in sys.argv[2:]
-                if a not in ('--whiten', '--sts', '--surface-penalty')]
+                if a not in ('--whiten', '--sts', '--hallelu', '--surface-penalty')]
         clue = rest[0]
         cands = [{'answer': norm(c), 'mechanism': 'cli', 'fodder': None}
                   for c in rest[1:]]
@@ -881,12 +984,12 @@ def main():
                          surface_penalty=surface_penalty):
             print(f'{c["embed_fit"]:.4f}\t{c["answer"]}')
     elif cmd == 'eval':
-        flags = {'--dict-only', '--strip-fodder', '--whiten', '--sts', '--surface-penalty'}
+        flags = {'--dict-only', '--strip-fodder', '--whiten', '--sts', '--hallelu', '--surface-penalty'}
         rest = [a for a in sys.argv[2:] if a not in flags]
         dict_only = '--dict-only' in sys.argv[2:]
         strip_fodder = '--strip-fodder' in sys.argv[2:]
         whiten_scores = '--whiten' in sys.argv[2:]
-        encoder = 'sts' if '--sts' in sys.argv[2:] else 'alephbert'
+        encoder = 'sts' if '--sts' in sys.argv[2:] else ('hallelu' if '--hallelu' in sys.argv[2:] else 'alephbert')
         surface_penalty = '--surface-penalty' in sys.argv[2:]
         path = rest[0]
         split = rest[1] if len(rest) > 1 else None
