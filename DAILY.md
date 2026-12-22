@@ -1,5 +1,18 @@
 # Daily improvement runbook — tashbetz solver
 
+**⚠ PROCESS CRISIS (found 2026-12-22, already flagged once by PR #157 on 2026-12-21
+with no visible effect): as of today, `gh api repos/razkaplan/tashbetz-solver/pulls?
+state=open` shows ~110 open PRs, oldest #38 (2026-08-31). Zero solver-related merges to
+`main` since PR #34 (2026-08-30) — every day's work since has branched off the PREVIOUS
+day's branch (so the work itself compounds correctly) but none of that chain has ever
+landed on `main`, which is why THIS file, on `main`, is stale (last solver log entry
+2026-09-07) even though the real daily chain has continued through at least PR #157
+(2026-12-21). A fresh run reading `main`'s DAILY.md, as this one did, has no way to know
+the real chain exists without separately checking `gh api .../pulls`. This is not
+actionable from inside any one session — it needs the repo owner to either merge/triage
+the chain, or tell future runs explicitly where to branch from. Flagging loudly (again)
+rather than once more quietly re-deriving already-shipped work, which is what happened
+this run before this was discovered (see the 2026-12-22 log entry).**
 
 Read this first each run. It is the handoff between days.
 
@@ -109,6 +122,22 @@ hits this run purely for lack of corpus, not a new finding about retrieval itsel
 baseline `recall_eval` row above is still a fair before/after for TODAY's new diagnostic,
 since both share the same, uncrawled corpus state); did not act on queue items 8 or 9;
 did not merge or otherwise act on any open PR.
+
+**CORRECTION, found AFTER the above was written, before this PR was opened: this lever
+duplicates PR #134 ("Measure candidate generation recall conditioned on crossing
+letters", 2026-11-28), which this run did not know existed because `main`'s DAILY.md
+never mentioned it — see the PROCESS CRISIS notice at the top of this file. PR #134's
+`oracle_pattern_recall()` is the more rigorous version of the same idea: it derives each
+slot's known-letter count from the GRID'S OWN crossing topology (every other clue
+assumed solved), not from revealing random positions irrespective of whether they're
+real crossing cells, and it found the sharper, more actionable result — multi-part/
+charade answers (11/28 of its dev puzzle) structurally can't be reached by
+`pattern_candidates` regardless of known letters, which is why its bucketed recall goes
+the OPPOSITE direction from Darmok's own finding. This run's diagnostic is kept (it is
+correct, tested, and its candidate-set-size-vs-recall cut is a genuinely different lens
+PR #134 didn't run), but is secondary to #134, not a fresh discovery — do not cite the
+28.6%/0.0% headline numbers above as this project's state of the art on this question
+without reading #134 first.**
 
 Previous lever (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
 `retrieval_candidates` on 2026-06-26 — the puzzle 2026-08-28/08-29 both flagged as still

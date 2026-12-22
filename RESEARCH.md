@@ -88,6 +88,16 @@ measurement this project could have run since 2026-08-06 but never did: how much
 slot's letters are known, on this project's own setter? See DAILY.md for the new
 diagnostic (`candidates.py pattern_recall`) and its first real measurement.
 
+**CORRECTION, found after the above was written**: PR #134 (2026-11-28, still open and
+unmerged — see DAILY.md's new PROCESS CRISIS notice) already found and read this exact
+paper and built essentially this exact measurement (`oracle_pattern_recall()`, a more
+rigorous, grid-topology-derived version), three and a half weeks before this run. This
+run had no way to know that from `main` alone, since `main`'s DAILY.md/RESEARCH.md have
+not absorbed any solver-side work since 2026-08-30. Leaving this entry as written, rather
+than rewriting history, because the research process itself (search terms, what was
+checked, the honest skepticism applied) is still accurate and worth keeping as a record —
+only the novelty claim is wrong, not the work.
+
 ## 2026-08-30
 
 Bootstrap hit the same hard 14across wall as 2026-08-19/08-26/08-27/08-28 (4 consecutive
