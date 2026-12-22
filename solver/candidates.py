@@ -56,6 +56,7 @@ CLI:
   python3 solver/candidates.py recall data/dataset/clues.jsonl eval   # offline recall@N
   python3 solver/candidates.py recall data/dataset/clues.jsonl eval --no-culture  # ablation
   python3 solver/candidates.py recall data/dataset/clues.jsonl eval --no-retrieval  # ablation
+  python3 solver/candidates.py pattern_recall data/dataset/clues.jsonl  # see pattern_recall_eval()
   python3 solver/candidates.py selftest
 """
 import sys, os, re, json
@@ -544,6 +545,110 @@ def recall_eval(dataset_path, split=None, max_n=25, use_culture=True, use_retrie
 
 
 # ---------------------------------------------------------------------------
+# offline evaluation: pattern_candidates() recall as a function of how many of a
+# slot's letters are ALREADY known (i.e. crossing letters from other solved clues),
+# simulated by revealing k random positions of the real gold answer.
+#
+# WHY NOW: pattern_candidates() has existed since 2026-08-06 (candidates.py's own
+# grid-anchored generator, wrapping lexicon.py's pattern lookup) but recall_eval()
+# never passes it a `pattern` argument, so this project's own central candidate-
+# generation diagnostic has never once measured pattern_candidates() at all - every
+# recall@N number on record (3.6%-14.3%) is cold-start, zero-known-letters recall.
+# That gap matters because a 2026-11 paper on championship-level English cryptic
+# solving (Darmok, arXiv 2611.13557) found its OWN candidate generation does not
+# improve by sampling more cold hypotheses per clue (96/99 of its correct hits were
+# rank 1-2 of a small LLM-proposed set; ranks 3-10 added only 3 more) - it reports
+# its real gain comes from grid constraint propagation instead: a steep +33 to +50
+# percentage-point jump in solve rate once a slot has >=3 verified crossing letters,
+# then a wildcard pattern re-dispatch. That is a DIFFERENT axis than every
+# candidate-generation lever this project has tried so far (anagram/hidden/reversal/
+# substitution/homograph/culture/retrieval all operate at k=0 known letters), and
+# this project has never measured whether the same shape holds for a Hebrew setter
+# and this project's own ~130k-word lexicon. This function measures exactly that,
+# mechanically: no live solve, no LLM, no judgment call - hit/miss is gold-answer
+# string equality, same discipline as recall_eval().
+def pattern_recall_eval(dataset_path, grids_dir='data/grids', max_trials_per_k=20, seed=0):
+    """For every (puzzle, clue) with a real gold answer and a matching grid slot,
+    and for every k from 0 to len(answer), reveal k random true letters (capped at
+    max_trials_per_k random position-sets, or all C(len,k) when fewer) and run
+    pattern_candidates() on the resulting pattern. Returns recall and average
+    candidate-list size bucketed by k (absolute count of known letters), pooled
+    across every clue/puzzle in the dataset - NOT per-clue, since few individual
+    slots reach every k. k=len(answer) is included but is not a meaningful
+    "generation" measurement: the pattern is then a full exact-match lookup, and
+    lexicon.held_out_answers() guarantees the gold word itself is excluded from the
+    lexicon at every k, so a non-zero hit at k=len would mean a DIFFERENT real word
+    happens to share all those letters (impossible since they ARE the full word) -
+    recall at k=len should be exactly 0.0% by construction, and this function reports
+    it as an audit signal (a leak would show up as k=len recall far above 0%).
+    """
+    import random
+    from itertools import combinations
+    rng = random.Random(seed)
+
+    rows_by_date = {}
+    for line in open(dataset_path):
+        r = json.loads(line)
+        if not r.get('answer_raw'):
+            continue
+        rows_by_date.setdefault(r['puzzle_date'], []).append(r)
+
+    sys.path.insert(0, HERE)
+    import grid_tools
+
+    grid_cache = {}
+
+    def slots_for(date):
+        if date not in grid_cache:
+            path = os.path.join(ROOT, grids_dir, f'{date}.json')
+            if not os.path.exists(path):
+                grid_cache[date] = None
+            else:
+                grid_cache[date] = grid_tools.slots(json.load(open(path))['grid'])
+        return grid_cache[date]
+
+    stats = {}
+    n_clues = 0
+    skipped = 0
+    for date, rows in rows_by_date.items():
+        sl = slots_for(date)
+        for r in rows:
+            gold = norm(r['answer_raw'])
+            cells = sl.get((r['clue_number'], r['direction'])) if sl else None
+            if not cells or len(cells) != len(gold):
+                skipped += 1
+                continue
+            n_clues += 1
+            L = len(gold)
+            for k in range(0, L + 1):
+                combos = list(combinations(range(L), k))
+                chosen = (rng.sample(combos, max_trials_per_k)
+                          if len(combos) > max_trials_per_k else combos)
+                st = stats.setdefault(k, {'hit': 0, 'n': 0, 'cand_sum': 0})
+                for combo in chosen:
+                    known = set(combo)
+                    pat = ''.join(gold[i] if i in known else '?' for i in range(L))
+                    cands = pattern_candidates(pat)
+                    st['n'] += 1
+                    st['cand_sum'] += len(cands)
+                    if any(c['answer'] == gold for c in cands):
+                        st['hit'] += 1
+
+    return {
+        'n_clues': n_clues,
+        'skipped_no_slot': skipped,
+        'by_known_letters': {
+            k: {
+                'trials': v['n'],
+                'recall': v['hit'] / v['n'] if v['n'] else 0.0,
+                'avg_candidates': v['cand_sum'] / v['n'] if v['n'] else 0.0,
+            }
+            for k, v in sorted(stats.items())
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
 def selftest():
     """Unit-level checks on synthetic examples — independent of any puzzle's gold
     data, so this file never embeds a dev/eval answer (same discipline lexicon.py
@@ -661,6 +766,29 @@ def selftest():
     print(f'  split result: {split[0]["split"]} (expected two real words, not None)')
     ok &= split[0]['split'] is not None
 
+    print('--- pattern_recall_eval: synthetic puzzle (a real, NOT held-out lexicon word), '
+          'checks the k-known-letters plumbing end to end, not any real gold data ---')
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        grids_dir = os.path.join(tmp, 'grids')
+        os.makedirs(grids_dir)
+        # one row, four open cells -> a single 4-letter across slot, no down slots.
+        json.dump({'grid': ['....']}, open(os.path.join(grids_dir, '2000-01-01.json'), 'w'))
+        ds_path = os.path.join(tmp, 'clues.jsonl')
+        with open(ds_path, 'w') as f:
+            f.write(json.dumps({'puzzle_date': '2000-01-01', 'clue_number': 1,
+                                 'direction': 'across', 'answer_raw': 'שלום'}) + '\n')
+        res = pattern_recall_eval(ds_path, grids_dir=grids_dir, max_trials_per_k=50, seed=1)
+        full = res['by_known_letters'][4]
+        zero = res['by_known_letters'][0]
+        print(f"  k=0 trials={zero['trials']} (expected 1, C(4,0)=1); "
+              f"k=4 recall={full['recall']:.0%} (expected 100%: שלום is a real, "
+              f"non-held-out lexicon word, so full reveal is an exact-match hit)")
+        ok &= zero['trials'] == 1 and full['recall'] == 1.0
+        print(f"  k values present: {sorted(res['by_known_letters'])} (expected 0..4); "
+              f"skipped_no_slot={res['skipped_no_slot']} (expected 0)")
+        ok &= sorted(res['by_known_letters']) == [0, 1, 2, 3, 4] and res['skipped_no_slot'] == 0
+
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok
 
@@ -694,6 +822,17 @@ def main():
             print(f"\n{len(res['misses'])} misses (clue_number, direction, gold):")
             for num, direction, text, gold in res['misses']:
                 print(f'  {num} {direction}: {gold}  <-  {text}')
+    elif cmd == 'pattern_recall':
+        rest = sys.argv[2:]
+        path = rest[0] if rest else 'data/dataset/clues.jsonl'
+        os.chdir(ROOT)
+        res = pattern_recall_eval(path)
+        print(f"pattern_candidates() recall by known crossing letters "
+              f"({res['n_clues']} clues, {res['skipped_no_slot']} skipped - no matching "
+              f"grid slot):")
+        for k, v in sorted(res['by_known_letters'].items()):
+            print(f"  k={k:>2}: recall={v['recall']:6.1%}  "
+                  f"avg_candidates={v['avg_candidates']:6.1f}  (n={v['trials']})")
     else:
         print(__doc__)
 

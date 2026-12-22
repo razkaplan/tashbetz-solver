@@ -4,6 +4,100 @@ One entry per run: what was found, one-line summary, and an honest judgement of 
 it transfers to a Hebrew cryptic solver with an 8k-clue corpus. Default skepticism: most
 crossword-AI work targets non-cryptic (American-style) puzzles and does not transfer.
 
+## 2026-12-22
+
+First run since 2026-09-07 (the project's commits in between were all on the public-site/
+SEO side, not the solver — see git log). Followed the scheduled task's stated priority
+order: candidate generation / definition-span first, then Hebrew NLP, before falling back
+to whatever the literature actually surfaced.
+
+**"cryptic crossword solver candidate generation LLM 2026 arxiv" / "definition span
+detection cryptic crossword clue neural model 2026" (general search).** Same paper family
+logged repeatedly since 2026-08-06 (2506.04824, 2406.09043, 2407.08824, 2104.08620) — no
+2026 successor found for either thread. **Transfer: none new** on its own.
+
+**"DictaLM Hebrew LLM 2026 generation model release".** One genuinely new item: **Dicta-LM
+3.0** ("Advancing The Frontier of Hebrew Sovereign LLMs", submitted Feb 2026) — an
+open-weight Hebrew-native LLM family (24B/12B/1.7B, base + instruct + tool-calling, 65k
+context). **Transfer: plausible but not actionable today.** This project's live blind
+trials already use a general LLM (this agent) reasoning per clue in Hebrew; a Hebrew-
+native model might reason about Hebrew morphology/culture more natively, but trying it
+would mean standing up a new inference path (weights/API this sandbox doesn't have) and
+a fresh live-trial harness — a future lever, not a drop-in, and not evaluated here.
+
+**"cryptic crossword ACL 2026 EMNLP 2026 solver" (general search) — the one finding that
+mattered this run.** Surfaced **Chatterjee, "Darmok: Championship Cryptic Crossword
+Solving via Constraint Tightening and Resilient Orchestration" (arXiv 2611.13557, Nov
+2026)**: an LLM-orchestration system that solved all 7 puzzles at the 55th Times Crossword
+Championship error-free, faster than every human competitor, plus a 5-month daily
+near-zero-error evaluation. Fetched both the abstract and the first ~100k characters of
+the HTML full text (not the whole paper — it is long) to check method, not just headline
+claims, per this log's own standing skepticism rule. Three findings, each checked against
+this project's own queue:
+
+1. **Its candidate generation is NOT "sample many cold hypotheses per clue."** Three
+   different frontier models (Gemini/Claude/GPT-5) each propose ONE structured answer per
+   clue (definition + wordplay + draft answer + confidence); diversity comes from using
+   different MODELS, not from sampling breadth within one model. The paper states
+   explicitly that its own pass@k trials found prompting for hundreds of cold candidates
+   fails on cryptic wordplay: 96 of 99 correct hits were rank 1-2 of a short list; ranks
+   3-10 added only 3 more. **This directly contradicts the premise this scheduled task's
+   own stated priority (a) was written from** ("generating N diverse candidates per clue
+   ... so the existing proof gate has something to filter"). It does not contradict THIS
+   project's own data, though — it corroborates it: every candidate-generation lever tried
+   here since 2026-08-06 (anagram/hidden/reversal/substitution/homograph/culture/
+   retrieval, six-plus independent measurements) has topped out at 3.6%-14.3% recall
+   generating MORE cold candidates per clue, never because the list was too short.
+   **Transfer: real, and it changes where today's lever should look** — not "generate more
+   candidates," but the paper's actual second finding:
+
+2. **Its real gain is constraint tightening**: a steep **+33 to +50 percentage-point**
+   solve-rate jump once a slot has >=3 verified crossing letters, via a pass-barrier /
+   corroboration-score / wildcard-pattern-re-dispatch loop (Jacobi-style — a pass's own
+   guesses can't reinforce each other, only the PRIOR pass's standing can). This project
+   already has the pieces for exactly this idea (`solver/sweep.py`'s re-crack worklist,
+   `solver/pass2_patterns.py`'s committed-letter propagation, `candidates.py`'s
+   `pattern_candidates()` wrapping `lexicon.py`'s crossing-pattern lookup since
+   2026-08-06) but — checked directly, not assumed — **has never once measured
+   `pattern_candidates()` itself**: `recall_eval()` calls `generate()` without a `pattern`
+   argument, so every recall@N number on record to date (3.6%-14.3%, six-plus
+   measurements) is a zero-known-letters number. The specific, quantified shape Darmok
+   reports (a steep jump at a small known-letter count) has literally never been checked
+   against this setter's own lexicon. **Transfer: concrete and buildable today** — this is
+   this run's lever (see DAILY.md for the measurement).
+
+3. **Its own ablation of a published EXECUTABLE proof verifier** (the paper most similar
+   in spirit to this project's `prove.py`) is a useful caution in the other direction:
+   without a candidate-frequency fallback, that verifier alone solved only 14.0% of
+   clues vs. 28.0% for a plain frequency baseline. **Transfer: corroborates, not just
+   repeats**, this project's own 2026-08-15 finding that re-running `prove.py`'s own
+   mechanism checks on a list that already satisfies them by construction is "100%
+   proof rate, zero discrimination" — an executable proof gate is necessary but
+   structurally cannot rank or generate by itself, on two independent codebases now.
+
+4. **English-specific**: Ximenean fairness conventions, Chambers Dictionary, British
+   indicator lists. The pass-barrier/corroboration/crossing-propagation LOGIC doesn't
+   depend on English grammar (confirmed from the paper's own equations), but none of its
+   resources transfer directly; this project's own lexicon/grid-pattern tools are the
+   Hebrew equivalent already in hand.
+
+**Conclusion and today's lever.** Darmok reframes "candidate generation" away from this
+scheduled task's own stated starting premise (more cold candidates) and toward a
+measurement this project could have run since 2026-08-06 but never did: how much does
+`pattern_candidates()` — already-built, already-audited — actually help once some of a
+slot's letters are known, on this project's own setter? See DAILY.md for the new
+diagnostic (`candidates.py pattern_recall`) and its first real measurement.
+
+**CORRECTION, found after the above was written**: PR #134 (2026-11-28, still open and
+unmerged — see DAILY.md's new PROCESS CRISIS notice) already found and read this exact
+paper and built essentially this exact measurement (`oracle_pattern_recall()`, a more
+rigorous, grid-topology-derived version), three and a half weeks before this run. This
+run had no way to know that from `main` alone, since `main`'s DAILY.md/RESEARCH.md have
+not absorbed any solver-side work since 2026-08-30. Leaving this entry as written, rather
+than rewriting history, because the research process itself (search terms, what was
+checked, the honest skepticism applied) is still accurate and worth keeping as a record —
+only the novelty claim is wrong, not the work.
+
 ## 2026-08-30
 
 Bootstrap hit the same hard 14across wall as 2026-08-19/08-26/08-27/08-28 (4 consecutive
