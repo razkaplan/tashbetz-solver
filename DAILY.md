@@ -21,9 +21,96 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **Definition-span locatable rate (new, offline, diagnostic)** | **25% (7/28)** have mechanically-locatable single-window wordplay; of those 29% (2/7) are interior, not edge; classifier agreement on edge cases **1/5** | not a target — this diagnostic KILLED the lever, see log |
 | **`solve_pass.py` LIVE blind trial — cumulative (3 trials)** | **40% precision (2/5 committed)**: 2026-08-16 was 1/2 on a partial 21/28-clue puzzle (2026-06-12); 2026-08-22 was **0/2**, 7.1% coverage, on a FULL 28/28-clue puzzle (2026-05-15); **2026-08-27 is 1/1 = 100% precision but 5.3% coverage (1/19), 0% suggestion hit-rate (0/10)**, on 2026-07-10 (19/28 clues) — FIRST trial run with `retrieval_candidates` live (wired 2026-08-25, never live-trialed since); it contributed ZERO candidates all puzzle (grepped the transcript for `(retrieval, fodder=` hits — none), matching today's own offline recall@N finding on this same puzzle (0/19 with or without retrieval); the one correct commit came from `wiki.py` culture-fact lookup, not from any candidate generator | n=5 — still small; retrieval's live debut is a null result on this puzzle, not a regression, but not the coverage lift the queue hoped for either; see log |
 | **Candidate recall@N with `culture_category_candidates` added (new, offline, definition-driven)** | **0% (0/28)**, on 2026-06-19 — mechanism fired on only 1/28 clues (avg candidates/clue 10.5 → 11.4); its one firing (339 raw candidates, an "author" category hit) matched 0 gold | not yet a target — small-n diagnostic, see log |
+| **`pattern_candidates()` recall by known crossing letters (NEW, offline, diagnostic, 2026-12-22)** | On 2026-06-05 (28 clues, freshly transcribed): **k=0 (cold, no letters known): 28.6% (8/28)** — HIGHER than the full mechanical+culture+retrieval pool's 0.0% on this same puzzle (see row above), because `recall_eval()` has never once exercised `pattern_candidates()` — it needs a `pattern` arg `generate()` only adds `if pattern:`, which the offline diagnostic never passes. All 8 cold hits audited to priority-1 base-hspell-dictionary entries, not corpus/culture (no leak). Avg candidate-list size collapses 17878→1349→150→15.2→4.4→~1.0 as k goes 0→1→2→3→4→5, matching the qualitative shape of a 2026-11 paper's finding (Darmok, see RESEARCH.md) — but recall-by-k is NOT monotonically increasing (28.6%→25%→25%→24%→24%→26%→16%→5%→0% for k=0..7): a population-mixing confound, not a real decline per clue — see log for the full explanation and the companion "recall by candidate-set-size" cut, which found an even more important, counterintuitive honest caveat (recall is LOWEST, 11%, when the candidate set is already down to <=1 — the opposite of what "fewer candidates = more confident" would suggest) | not yet a target — new diagnostic; n=1 puzzle |
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
-Last lever added (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
+Last lever added (2026-12-22): **built a new offline diagnostic, `candidates.py pattern_recall`
+(selftest: `python3 solver/candidates.py selftest`), that measures `pattern_candidates()` —
+built 2026-08-06, never once exercised by any existing diagnostic — as a function of how
+many of a slot's letters are already known**, simulated by revealing k random true
+positions of the real gold answer and checking whether `pattern_candidates()`'s
+lexicon-pattern lookup recovers it. Motivated by this run's research finding (RESEARCH.md):
+a November 2026 paper on championship-level English cryptic solving (Darmok, arXiv
+2611.13557) reports its real gain is NOT sampling more cold candidate hypotheses (its own
+pass@k trial found cold breadth past rank 2 adds almost nothing) but constraint
+tightening — a steep +33 to +50 point solve-rate jump once >=3 crossing letters are
+verified. This project has the matching pieces (`sweep.py`, `pass2_patterns.py`,
+`pattern_candidates()`) but had never measured whether the same shape holds here.
+
+BOOTSTRAP: `./bootstrap.sh --dev-only` succeeded FULLY this run — 52/52 puzzles, 1,457
+clues, no 14across wall today. Reverted the substitutions.json regression (528 vs
+committed 2,220 head words) via `git checkout --` per the standing warning.
+
+TRANSCRIBED 2026-06-05 (the puzzle this file's own state table already flags as
+"hardest puzzle", and one of the 4 canonical dev images) fresh from
+`data/images/2026-06-04.jpg`, 28/28 clues, cross-validated via `solver/grid_tools.py
+validate` (0 problems) against the real gold answers from bootstrap's own 14across
+scrape (`data/answers/by_date/2026-06-05.json`, which worked cleanly this run). HONEST
+TRANSCRIPTION CAVEAT, disclosed rather than hidden: this puzzle's clue list wraps across
+two print columns in a denser pattern than previously-documented puzzles (not just whole
+clues moving column, but enum/credit tokens visually adjacent to the WRONG clue number at
+a quick read), and four clues' printed enumerations could not be confidently attributed
+after repeated re-cropping and zooming (19A printed "(4)" next to gold length 3; 10A
+printed "(7)" next to gold length 3; 16A's own enum could not be isolated from 14A's at
+all; 4D printed "(4,2)"=6 next to gold length 8) — used the grid-derived/gold-cross-
+validated slot length for these four instead of forcing a fit, per this file's own
+established practice for enum anomalies (e.g. 2026-08-30's disclosed clue-22 case). The
+other 24/28 clues' printed enums matched their grid/gold length exactly, giving
+confidence the transcription as a whole is sound even where four individual enum digits
+were not resolved.
+
+MEASURED (executed, not estimated): `python3 solver/candidates.py pattern_recall
+data/dataset/clues.jsonl` — see the state table row above for the full numbers. Headline:
+**cold (k=0) pattern-only lookup already recalls 28.6% of this puzzle**, versus the
+existing full mechanical+culture+retrieval pool's measured 0.0% on the identical puzzle
+(`python3 solver/candidates.py recall data/dataset/clues.jsonl eval`, run immediately
+before, same transcription) — a real, actionable, previously-invisible gap, not a
+contradiction: `generate()`'s pool has simply never included a cold same-length lexicon
+scan at all (`pattern_candidates()` only ever fires `if pattern:`, and nothing upstream
+passes one with zero known letters).
+
+AUDIT (mandatory gate, and this run's biggest number needed one): 0.0%→28.6% between two
+runs of the SAME transcription is a 28.6-point gap, over this project's own ~15-point
+implausibility bar. Checked directly, not assumed: dumped which 8 clues hit at k=0 and
+their priority tier in `lexicon.load()`'s output — **all 8 are priority 1** (base hspell
+129k dictionary: מרב, מדייקימ, דיל, הונדורס, שלמונימ, שרב, טרובדור, קולגה — an ordinary
+word/name list, not corpus/culture). Separately re-confirmed `lexicon.held_out_answers()`
+blocks all 28 of today's gold answers (`gold_norm - blocked` empty). This matches
+RESULTS.md's own long-standing, explicit policy — "ordinary dictionary words that happen
+to be answers legitimately remain, as they would in any real solver's dictionary" — so
+the jump is explained and legitimate, not a leak: it is simply the first time this
+project measured what a bare "every word of this length" scan already knows, independent
+of any crossword corpus. Selftests re-run clean: `candidates.py` (new fixture added,
+synthetic-only, never touches real puzzle data), `lexicon.py`, `prove.py`.
+
+HONEST READ: the diagnostic validates the qualitative shape Darmok reports (candidate-set
+size collapses toward ~1 by k=5) but the project should NOT read this as "pattern lookup
+gets more reliable as more letters are known" without the caveat found while building the
+companion candidate-set-size cut (not shipped as code, computed for this write-up only,
+reproducible from the same data): recall conditioned on candidate-set-size<=1 is actually
+the LOWEST bucket (11.0%, vs 33-39% for larger buckets) — because a near-unique pattern
+match at high k is disproportionately drawn from this puzzle's LONGER answers, many of
+which are held-out multi-word phrases absent from any lexicon at any k, not because
+fewer-candidates genuinely means less-reliable. This is exactly the kind of confound this
+project's own audit discipline exists to catch before it gets oversold as "use unique
+fits as high-confidence commits."
+
+NOT DONE, honestly: did not wire `pattern_candidates()`'s cold (k=0) scan into
+`generate()`'s default pool — the 28.6%-vs-0.0% gap is real but a same-length scan with
+ZERO known letters returns tens of thousands of candidates on average (avg 17878/clue
+today), which is not "generation" in any useful sense and would very likely crowd out
+every other mechanism under `max_n` truncation exactly as `generate()`'s own docstring
+already warns about for cheap high-volume mechanisms — doing this safely needs the k>=3-ish
+regime a live solve's actual grid crossings would provide, not a context-free full scan,
+and that wiring is a different, separately-measurable lever; did not re-measure any other
+puzzle (one puzzle's full transcription-plus-diagnostic cycle, per the one-lever budget);
+did not crawl `private_defs` fresh this run (retrieval_candidates therefore measured 0 raw
+hits this run purely for lack of corpus, not a new finding about retrieval itself — the
+baseline `recall_eval` row above is still a fair before/after for TODAY's new diagnostic,
+since both share the same, uncrawled corpus state); did not act on queue items 8 or 9;
+did not merge or otherwise act on any open PR.
+
+Previous lever (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
 `retrieval_candidates` on 2026-06-26 — the puzzle 2026-08-28/08-29 both flagged as still
 needing a bigger corpus and no run had finished re-transcribing — this time FULLY (28/28
 clues, not the 18/28 partial 2026-08-26 left) and against a corpus grown far past any
@@ -589,6 +676,26 @@ propagated), `blank`. Score with `python3 evals/run_eval.py <file>`.
    (2026-08-22/23/24) — the next attempt on this item should assume none exists and work
    from the project's own data (as `culture_category_candidates`, 2026-08-24, did) or be
    scoped as a genuinely new internal idea, not another literature sweep.
+10. **[NEW 2026-12-22] Constraint tightening from crossing letters — a different axis
+    from every candidate-generation sub-lever above.** Items 1(a)-(d) all generate
+    candidates with ZERO known grid letters; a November 2026 championship-cryptic paper
+    (Darmok, arXiv 2611.13557, see RESEARCH.md) reports its real gain is NOT cold
+    candidate breadth (its own pass@k trial found breadth past rank 2 adds almost
+    nothing) but a steep +33 to +50 point solve-rate jump once a slot has >=3 verified
+    crossing letters, via pattern re-dispatch. `candidates.py pattern_recall` (built
+    2026-12-22) measured this project's own `pattern_candidates()` the same way for the
+    first time: on 2026-06-05, candidate-set size collapses from avg 17878 (k=0) to ~1
+    (k=5), and cold (k=0) recall alone is already 28.6% (vs the full mechanical pool's
+    0.0% on the same puzzle) — but recall-by-candidate-set-size is confounded by answer
+    type (see DAILY.md log), so "unique pattern fit = high confidence" is NOT yet safe
+    to act on without controlling for that. Concrete next steps, not done today: (a)
+    re-measure on 2-3 more puzzles (n=1 so far); (b) control the candidate-size-vs-
+    recall cut for answer type (real dictionary word vs. held-out multi-word phrase) to
+    see if the confound fully explains the counterintuitive <=1-bucket result or only
+    partly; (c) only once (a)/(b) hold up, consider wiring a k>=3-letters-known scan
+    into `solve_pass.py`'s live loop (NOT into `generate()`'s cold pool, which this
+    run's own audit shows would be swamped by an unselective tens-of-thousands-strong
+    same-length scan with zero known letters).
 
 ## Things already tried — do not repeat
 - More knowledge tooling (wiki, culture lexicon, shironet titles): helped early, now saturated.
@@ -2427,3 +2534,22 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   "כולם חפצים מהבית" theme (an אוטובוס was due to appear on 09-08).
   Gates: ui_smoke 9/9 pages at both widths, topicgen_eval 52/52 boards,
   url_guard clean (6,071 URLs, none dropped), nativ regression 22/22.
+
+- 2026-12-22: **first solver-side run since 2026-09-07** (everything committed in
+  between was the public site/SEO/milon/topic-crossword work above, not the cryptic
+  solver). Full narrative, measurement and audit is in the "Current state" section's
+  "Last lever added (2026-12-22)" entry near the top of this file, not repeated here;
+  short version: research surfaced a November 2026 championship-cryptic-solving paper
+  (Darmok, arXiv 2611.13557 — see RESEARCH.md) whose real reported gain is crossing-
+  letter constraint propagation, not cold candidate breadth, which prompted building
+  and running `candidates.py pattern_recall` — a new offline diagnostic measuring
+  `pattern_candidates()` (built 2026-08-06, never once exercised by `recall_eval()`)
+  as a function of how many of a slot's letters are already known. On a freshly
+  transcribed 2026-06-05 (28/28 clues, audited): cold pattern-only recall is 28.6%,
+  higher than the full existing mechanical+culture+retrieval pool's 0.0% on the same
+  puzzle — audited to ordinary base-dictionary entries, not a corpus leak. Candidate-
+  set size collapses toward ~1 by k=5 known letters, matching Darmok's qualitative
+  shape, but recall is NOT simply higher when the candidate set is smaller (an
+  honestly-disclosed confound, see the main entry). Did not wire the cold scan into
+  `generate()`'s live pool (would need the k>=3ish regime a real grid gives, not a
+  context-free full scan) — that is the next step for whoever picks this up.
