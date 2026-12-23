@@ -116,9 +116,36 @@ surface words (e.g. the clue "מחלה לך?" scoring its own word `מחלה`, "
 gold) looks maximally similar to the clue by construction, regardless of whether it fits
 the DEFINITION at all — a confound `dict_only` cannot see when the decoy happens to be a
 real dictionary word too. `rerank(surface_penalty=True)` / CLI `--surface-penalty` pins
-such a candidate to the same sentinel `dict_only` uses, exempting the two mechanisms
-(`hidden`, `homograph`) whose entire premise is that a literal clue word IS legitimately
-the answer — see `is_clue_surface_word()` and `SURFACE_WORD_EXEMPT_MECHANISMS`.
+such a candidate to the same sentinel `dict_only` uses, exempting the ONE mechanism
+(`homograph`) whose entire premise is that a literal clue word IS legitimately the
+answer — see `is_clue_surface_word()` and `SURFACE_WORD_EXEMPT_MECHANISMS`.
+
+SURFACE-PENALTY EXEMPTION BUG (2026-12-23, this run's lever — closes 2026-12-20's own
+two named next steps by finding the exemption set never worked on its own motivating
+example in the first place): `SURFACE_WORD_EXEMPT_MECHANISMS` originally also exempted
+`hidden`, reasoned by analogy with `homograph` ("the HIDDEN WORD device['s]... entire
+premise is that the answer legitimately IS a run of the clue's own letters"). Measured
+directly on a fresh, independent transcription of 2026-05-21 (dev puzzle, 28/28 clues,
+0 enum mismatches — see this run's log): clue 11A ("מחלה לך? צא מזה!", gold `החלמ`) is
+the EXACT clue 2026-12-19's own docstring entry above uses as the motivating example for
+this whole feature. Its decoy candidate `מחלה` is tagged `mechanism='hidden'` — so the
+blanket exemption meant `rerank(surface_penalty=True)` NEVER actually penalized the very
+candidate that motivated building it; measured identically ranked (5th) with
+`surface_penalty` on or off. Root cause, checked directly against `candidates.py`'s own
+`hidden_candidates()`: every genuine hidden-device find crosses a word boundary or is a
+strict sub-string of ONE LONGER clue word (`span_words` in `candidates.py`'s
+edge-span tagging, and PLAYBOOK.md/SOLVE_PROTOCOL.md's own definition of the device,
+agree on this) — a hidden candidate that happens to equal an ENTIRE standalone clue word
+(`fodder == answer == one whole word_of(clue_text)`, `span_words == 1` with no partial
+residue) is never a legitimate application of the device by this project's own
+convention, since restating a clue word verbatim needs no "hidden" mechanism to reach it
+at all. `is_clue_surface_word()` only ever matches a candidate against WHOLE clue words
+(never a cross-boundary or partial-word span), so a GENUINE hidden find structurally can
+never trigger it — the `hidden` exemption therefore protected nothing it needed to:
+every case it could have fired on was already the degenerate, decoy-shaped one.
+`SURFACE_WORD_EXEMPT_MECHANISMS` now holds only `homograph`, whose legitimate use (e.g.
+שרה) really is a whole-clue-word match by design. See `rerank()`/`evalrerank()` for the
+measured before/after on this clue.
 
 HALLELUBERT ENCODER (2026-12-21, this run's lever — `encoder='hallelu'` / CLI
 `--hallelu`; NEGATIVE, see DAILY.md): RESEARCH.md's search this run found HalleluBERT
@@ -495,29 +522,48 @@ def is_clue_surface_word(clue_text, candidate):
     moving a real recall hit, only that the precondition (a literal-clue-word candidate
     sitting in the live pool) is real and not a hypothetical.
 
-    TWO documented exceptions, not re-derived here but left to callers via
-    SURFACE_WORD_EXEMPT_MECHANISMS: the HIDDEN WORD device (PLAYBOOK.md / prove.py's
-    `is_hidden`), whose entire premise is that the answer legitimately IS a run of the
-    clue's own letters; and the HOMOGRAPH device (candidates.py's own
+    ONE documented exception, not re-derived here but left to callers via
+    SURFACE_WORD_EXEMPT_MECHANISMS: the HOMOGRAPH device (candidates.py's own
     `homograph_candidates` docstring: "the candidate is always a literal substring of
     the clue text itself" — SOLVE_PROTOCOL.md's שרה example IS a literal clue word read
-    in its other sense, not a decoy). Penalizing either by this check would gut two of
-    this project's most important mechanisms, not just skip a rare false positive — this
-    was caught and fixed BEFORE measurement, not after, by noticing that this file's own
+    in its other sense, not a decoy). Penalizing it by this check would gut one of this
+    project's most important mechanisms, not just skip a rare false positive — this was
+    caught and fixed BEFORE measurement, not after, by noticing that this file's own
     long-standing selftest clue ("מי שרה בבוקר") is itself a homograph example whose
     candidate IS a literal clue word. `candidates.py` already tags every candidate with
     its mechanism, so callers exempt by that tag rather than this function re-guessing
-    which candidates are hidden/homograph attempts."""
+    which candidates are homograph attempts.
+
+    HIDDEN WAS ALSO EXEMPTED HERE UNTIL 2026-12-23, BY THE SAME REASONING ("the answer
+    legitimately IS a run of the clue's own letters") — WRONG in the one shape that
+    matters: a genuine hidden-device find crosses a word boundary or extracts a partial
+    run from inside one longer clue word (PLAYBOOK.md / SOLVE_PROTOCOL.md's own
+    definition, and `candidates.py hidden_candidates()`'s own character-window search,
+    which exists specifically to reach what a whole-word-only search cannot). A hidden
+    candidate that happens to equal an ENTIRE standalone clue word is never that — it is
+    indistinguishable from the plain literal-surface-word decoy this whole function
+    exists to catch, and this check (matching only whole `words_of(clue_text)` members,
+    never a cross-boundary or partial span) was ALREADY structurally incapable of ever
+    firing on a genuine hidden find. Exempting `hidden` therefore protected nothing real
+    and silently reopened the loophole for the degenerate case — measured directly,
+    not assumed: clue 11A of 2026-05-21 ("מחלה לך? צא מזה!", gold `החלמ`), the exact
+    clue that motivated `surface_penalty`'s creation (2026-12-19/20), still ranked its
+    own decoy `מחלה` (mechanism='hidden') first with `surface_penalty=True` — identical
+    to `surface_penalty=False` — because of this exemption. See the module docstring's
+    2026-12-23 entry for the measured before/after once `hidden` was removed."""
     sys.path.insert(0, HERE)
     import candidates as cand_mod
     words = {norm(w) for w in cand_mod.words_of(clue_text)}
     return norm(candidate) in words
 
 
-# The two mechanisms whose entire premise is "the candidate IS a literal clue word/
-# substring" — see is_clue_surface_word()'s docstring for why penalizing either here
-# would be a regression, not a fix.
-SURFACE_WORD_EXEMPT_MECHANISMS = {'hidden', 'homograph'}
+# The one mechanism whose entire premise is "the candidate IS a literal clue word" —
+# see is_clue_surface_word()'s docstring for why penalizing it here would be a
+# regression, not a fix. `hidden` was removed from this set 2026-12-23: a genuine
+# hidden-device find (crossing a word boundary, or a partial run within one longer
+# word) never equals a whole clue word, so is_clue_surface_word() never fired on one
+# anyway — the exemption only ever protected the degenerate, decoy-shaped case.
+SURFACE_WORD_EXEMPT_MECHANISMS = {'homograph'}
 
 
 def _dict_priority_map():
@@ -561,16 +607,19 @@ def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=
     'hallelu' (HALLELUBERT ENCODER section). Composes with dict_only/strip_fodder
     the same way.
 
-    surface_penalty (2026-12-20): when True, a candidate that IS one of the clue's own
-    literal surface words (is_clue_surface_word(), above) is ALSO pinned to
-    NOT_DICT_TIER_SENTINEL, unless its own mechanism is in SURFACE_WORD_EXEMPT_MECHANISMS
-    ('hidden'/'homograph' — see that constant's docstring for why both must be exempt).
-    Checked BEFORE dict_only so a surface-word decoy that also happens to be a
-    dictionary word (the 2026-12-19 `מחלה` case — a real word, so dict_only alone does
-    not exclude it) is still caught. Same sentinel as dict_only, by design: both
-    represent "not a real candidate for this embedding question," and sharing the floor
-    keeps their relative order a plain mechanism-priority tiebreak rather than inventing
-    a second, uncalibrated scale."""
+    surface_penalty (2026-12-20, corrected 2026-12-23): when True, a candidate that IS
+    one of the clue's own literal surface words (is_clue_surface_word(), above) is ALSO
+    pinned to NOT_DICT_TIER_SENTINEL, unless its own mechanism is in
+    SURFACE_WORD_EXEMPT_MECHANISMS ('homograph' only, as of 2026-12-23 — see that
+    constant's docstring: `hidden` was removed, since it was found to blanket-exempt the
+    exact decoy case this flag exists to catch). Checked BEFORE dict_only so a
+    surface-word decoy that also happens to be a dictionary word (the 2026-12-19 `מחלה`
+    case — a real word, so dict_only alone does not exclude it, AND, until 2026-12-23, a
+    `hidden`-tagged candidate the old exemption let straight through) is now actually
+    caught, measured directly on that exact clue (module docstring, 2026-12-23 entry).
+    Same sentinel as dict_only, by design: both represent "not a real candidate for this
+    embedding question," and sharing the floor keeps their relative order a plain
+    mechanism-priority tiebreak rather than inventing a second, uncalibrated scale."""
     lexmap = _dict_priority_map() if dict_only else None
     scored = []
     for i, c in enumerate(cands):
@@ -932,11 +981,11 @@ def selftest():
           f'{pinned_default["embed_fit"] != NOT_DICT_TIER_SENTINEL} (expected True)')
     ok &= pinned_default['embed_fit'] != NOT_DICT_TIER_SENTINEL
 
-    print("--- SURFACE_WORD_EXEMPT_MECHANISMS: a 'hidden' or 'homograph' candidate is "
-          "NOT pinned even though it IS a literal clue word -- penalizing either would "
-          "gut the device whose entire premise is that identity (caught by noticing "
-          "this file's own שרה selftest clue is itself a homograph example, before any "
-          "measurement, not after) ---")
+    print("--- SURFACE_WORD_EXEMPT_MECHANISMS: a 'homograph' candidate is NOT pinned "
+          "even though it IS a literal clue word -- penalizing it would gut the device "
+          "whose entire premise is that identity (caught by noticing this file's own "
+          "שרה selftest clue is itself a homograph example, before any measurement, "
+          "not after) ---")
     cands_exempt = [
         {'answer': 'שרה', 'mechanism': 'homograph', 'fodder': 'שרה'},
         {'answer': 'שולחן', 'mechanism': 'anagram', 'fodder': 'x'},
@@ -947,15 +996,43 @@ def selftest():
           f'{homo["embed_fit"] != NOT_DICT_TIER_SENTINEL} (expected True), '
           f'ranked first: {out_exempt[0]["answer"] == "שרה"} (expected True)')
     ok &= homo['embed_fit'] != NOT_DICT_TIER_SENTINEL and out_exempt[0]['answer'] == 'שרה'
+
+    print("--- 2026-12-23 FIX: a 'hidden' candidate that equals an ENTIRE clue word IS "
+          "now pinned -- it is never a legitimate hidden find (that device crosses a "
+          "word boundary or extracts a partial run, per PLAYBOOK.md/SOLVE_PROTOCOL.md), "
+          "so this is indistinguishable from the plain decoy the check exists to catch "
+          "(previously, blanket-exempting 'hidden' let it through unpenalized -- this is "
+          "the exact clue 11A/2026-05-21 shape that motivated surface_penalty itself and "
+          "was never actually fixed by it until today, see DAILY.md) ---")
     cands_hidden = [
         {'answer': 'פרח', 'mechanism': 'hidden', 'fodder': 'פרח'},
         {'answer': 'ורד', 'mechanism': 'pattern', 'fodder': 'y'},
     ]
     out_hidden = rerank('פרח יפה בגינה ליד הבית', cands_hidden, surface_penalty=True)
     hid = next(c for c in out_hidden if c['answer'] == 'פרח')
-    print(f'  hidden-mechanism \'פרח\' (also a literal clue word) still gets a real '
-          f'score: {hid["embed_fit"] != NOT_DICT_TIER_SENTINEL} (expected True)')
-    ok &= hid['embed_fit'] != NOT_DICT_TIER_SENTINEL
+    print(f'  whole-word hidden candidate \'פרח\' now pinned to sentinel: '
+          f'{hid["embed_fit"] == NOT_DICT_TIER_SENTINEL} (expected True)')
+    ok &= hid['embed_fit'] == NOT_DICT_TIER_SENTINEL
+
+    print("--- same fix, the case it must NOT break: a GENUINE hidden find (a fodder "
+          "window crossing a word boundary, equal to no single whole clue word) still "
+          "gets a real score, because is_clue_surface_word() only ever matches a WHOLE "
+          "clue word and structurally cannot fire on a cross-boundary span in the first "
+          "place -- the old 'hidden' exemption was therefore protecting a case that was "
+          "never at risk ---")
+    # 'פרחי הגן ...': fodder 'חיה' = last 2 letters of 'פרחי' + first letter of 'הגן',
+    # a genuine cross-word hidden find; it equals none of the clue's own whole words.
+    cands_genuine_hidden = [
+        {'answer': 'חיה', 'mechanism': 'hidden', 'fodder': 'חיה'},
+        {'answer': 'גנז', 'mechanism': 'pattern', 'fodder': 'z'},
+    ]
+    not_surface = not is_clue_surface_word('פרחי הגן ליד הבית', 'חיה')
+    out_genuine = rerank('פרחי הגן ליד הבית', cands_genuine_hidden, surface_penalty=True)
+    gen = next(c for c in out_genuine if c['answer'] == 'חיה')
+    print(f'  \'חיה\' is not a whole clue word: {not_surface} (expected True); '
+          f'still gets a real score: {gen["embed_fit"] != NOT_DICT_TIER_SENTINEL} '
+          f'(expected True)')
+    ok &= not_surface and gen['embed_fit'] != NOT_DICT_TIER_SENTINEL
 
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok

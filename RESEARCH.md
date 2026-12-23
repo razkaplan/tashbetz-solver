@@ -4620,3 +4620,33 @@ similarity) — a concrete, falsifiable, now-falsified hypothesis about what wou
 this module, not just an untested lead left on the queue. Do not re-attempt a bare,
 mean-pooled "swap in a newer Hebrew MLM model" lever without an explicit
 sentence-similarity fine-tuning step; `sts` remains this module's best-measured encoder.
+
+## 2026-12-23: embedding reranker literal-overlap bias — confirms, no new fix
+
+Search: "embedding reranker literal span overlap decoy hidden word cryptic clue exact
+match bias 2026". Motivated by this run's own finding (DAILY.md): `embed_fit.py`'s
+`surface_penalty` flag, built 2026-12-20 specifically to stop a candidate that is
+simply one of the clue's own literal words from outranking gold by construction, had
+silently never fired on its own 2026-12-19 motivating example (clue 11A, 2026-05-21,
+decoy `מחלה`) because the mechanism that produced that decoy (`hidden`) was blanket-
+exempted from the check alongside `homograph`.
+
+Surfaced the same paper already logged repeatedly since 2026-12-19 — Hagström et al.,
+"Language Model Re-rankers are Fooled by Lexical Similarities" (FEVER 2025,
+arXiv:2502.17036) — plus two citations not previously logged here:
+- Mao, Plank & Litschko (2025): lexical overlap and reranker score are positively but
+  only weakly correlated across zero-shot and instruction-tuned rerankers — consistent
+  with, not a reversal of, the general diagnosis, and a caution that overlap is one of
+  several biases, not the whole story.
+- ColDeR benchmark (arXiv:2503.05037): a controlled-document-pair benchmark that
+  specifically isolates literal/lexical-matching bias (among others) in retrievers,
+  reporting a signed preference score per bias scenario.
+
+Judgement: all three confirm the general phenomenon (embedding/LM rerankers over-weight
+surface overlap) again, from a different angle each time, but none of them targets the
+specific cryptic/hidden-word shape this project hit, and none offers a fix beyond what
+this project already does — explicit, rule-based exclusion of the offending candidates
+(`is_clue_surface_word` + `SURFACE_WORD_EXEMPT_MECHANISMS`), which the literature itself
+treats as the standard mitigation rather than something a better encoder would obviate.
+No new technique to try here; the actionable finding this run was in this project's own
+code (the exemption bug), not in the literature.
