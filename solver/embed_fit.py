@@ -147,6 +147,34 @@ every case it could have fired on was already the degenerate, decoy-shaped one.
 שרה) really is a whole-clue-word match by design. See `rerank()`/`evalrerank()` for the
 measured before/after on this clue.
 
+SURFACE-CONTAINS (2026-12-24, this run's lever — closes 2026-12-20's OTHER named next
+step, left open through 2026-12-21/23: "extend is_clue_surface_word to flag a candidate
+that merely CONTAINS clue vocabulary"). `is_clue_surface_word()` until today only ever
+matched a candidate EQUAL to one whole clue word — by construction, it could never catch
+a multi-word candidate (a `charade`/`container`/`substitution`/phrase-split answer) that
+PADS a clue's own word onto something else, e.g. a candidate `XYZ+מחלה` built around the
+clue's own `מחלה` the same way the exact-match decoy is, just with an extra charade
+segment concatenated on. `is_clue_surface_word(clue_text, candidate, contains=True)` /
+`rerank(..., surface_contains=True)` additionally flags a candidate that embeds one of
+the clue's own words (length >= `MIN_SURFACE_CONTAINS_LEN`, 3 — the same minimum-stem
+threshold queue item 10(a) already uses, to keep 1-2 letter conjunction/prefix tokens
+from pinning almost everything by coincidence) as a literal substring, not just an exact
+whole-candidate match. A no-op unless `surface_penalty=True` is also set (the same
+composition style every other rerank() toggle already uses) — MEASURED below, see
+DAILY.md for the real on-task numbers; this is the FIRST time this module's exact-match
+precondition has been relaxed since the check was built.
+
+AUDITED FALSE-POSITIVE, FOUND AND FIXED BEFORE THE MEASURED NUMBER WAS FINAL: contains
+mode's first raw run on real data found an `anagram` candidate can coincidentally EMBED
+a clue word purely because it shares the fodder's own letters (not because it pads a
+literal clue word onto other material — the real decoy shape), and that `segment_charade`
+can inherit the same risk through an individual anagram-tagged PART. `SURFACE_CONTAINS_
+EXTRA_EXEMPT` (`{'anagram'}`) and `_segment_charade_all_anagram()` (exempts a
+segment_charade candidate only when EVERY part of its fodder is anagram-tagged, never a
+mix with a genuinely literal hidden/reversal/substitution part) close both, scoped as
+narrowly as the audit justified — see their own docstrings and `_contains_mode_exempt()`
+for the combined check `rerank()`/`evalrerank()` both call.
+
 HALLELUBERT ENCODER (2026-12-21, this run's lever — `encoder='hallelu'` / CLI
 `--hallelu`; NEGATIVE, see DAILY.md): RESEARCH.md's search this run found HalleluBERT
 (Scheible-Schmitt, LREC 2026, arXiv:2510.21372) — a RoBERTa-style Hebrew encoder trained
@@ -177,8 +205,8 @@ same reason as `sts`: the fitted kernel/bias are AlephBERT-specific.
 
 CLI:
   python3 solver/embed_fit.py score "<clue text>" <candidate> [--whiten] [--sts|--hallelu]
-  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten] [--sts|--hallelu] [--surface-penalty]
-  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten] [--sts|--hallelu] [--surface-penalty]
+  python3 solver/embed_fit.py rerank "<clue text>" <cand1> <cand2> ... [--whiten] [--sts|--hallelu] [--surface-penalty] [--surface-contains]
+  python3 solver/embed_fit.py eval data/dataset/clues.jsonl eval [--dict-only] [--strip-fodder] [--whiten] [--sts|--hallelu] [--surface-penalty] [--surface-contains]
   python3 solver/embed_fit.py selftest
 """
 import sys, os, re, json
@@ -499,9 +527,14 @@ def residual_text(clue_text, fodder):
 NOT_DICT_TIER_SENTINEL = -2.0
 
 
-def is_clue_surface_word(clue_text, candidate):
+MIN_SURFACE_CONTAINS_LEN = 3
+
+
+def is_clue_surface_word(clue_text, candidate, contains=False):
     """True if `candidate` (normalized) equals one of the clue's OWN literal surface
-    words. SURFACE-WORD DECOY (2026-12-20, closes 2026-12-19's own root-caused finding,
+    words — or, with `contains=True`, EMBEDS one as a substring (see the 2026-12-24
+    docstring section below). SURFACE-WORD DECOY (2026-12-20, closes 2026-12-19's own
+    root-caused finding,
     never acted on that day: "the embedding has no notion that a candidate equal to a
     word already in the clue is almost always a decoy in this genre, not the answer").
 
@@ -550,11 +583,26 @@ def is_clue_surface_word(clue_text, candidate):
     clue that motivated `surface_penalty`'s creation (2026-12-19/20), still ranked its
     own decoy `מחלה` (mechanism='hidden') first with `surface_penalty=True` — identical
     to `surface_penalty=False` — because of this exemption. See the module docstring's
-    2026-12-23 entry for the measured before/after once `hidden` was removed."""
+    2026-12-23 entry for the measured before/after once `hidden` was removed.
+
+    CONTAINS MODE (2026-12-24): the exact-equality check above structurally can never
+    fire on a MULTI-WORD candidate (charade/container/substitution/phrase-split), since
+    those are never equal to any single `words_of(clue_text)` member by construction —
+    but they CAN still pad a clue's own word onto extra material, the same decoy shape
+    in substance, just not in exact string length. `contains=True` additionally flags a
+    candidate that has some clue word (length >= MIN_SURFACE_CONTAINS_LEN, the same
+    minimum-stem threshold queue item 10(a)'s prefix-coincidence finding already
+    established, to keep 1-2 letter conjunction/prefix tokens — ב/ל/ו/ה and the like —
+    from pinning almost every candidate by sheer coincidence) as a literal substring.
+    Exact equality is a special case of this (a string always contains itself), so
+    `contains=True` subsumes, rather than adds to, the default behaviour."""
     sys.path.insert(0, HERE)
     import candidates as cand_mod
     words = {norm(w) for w in cand_mod.words_of(clue_text)}
-    return norm(candidate) in words
+    cand_n = norm(candidate)
+    if contains:
+        return any(len(w) >= MIN_SURFACE_CONTAINS_LEN and w in cand_n for w in words)
+    return cand_n in words
 
 
 # The one mechanism whose entire premise is "the candidate IS a literal clue word" —
@@ -564,6 +612,57 @@ def is_clue_surface_word(clue_text, candidate):
 # word) never equals a whole clue word, so is_clue_surface_word() never fired on one
 # anyway — the exemption only ever protected the degenerate, decoy-shaped case.
 SURFACE_WORD_EXEMPT_MECHANISMS = {'homograph'}
+
+# CONTAINS-MODE-ONLY exemption (2026-12-24), on top of the above. Auditing
+# surface_contains=True's real firings on a freshly transcribed puzzle (2026-06-05)
+# found a genuine false-positive class the exact-match exemption logic above does not
+# cover: an `anagram` candidate necessarily shares its ENTIRE letter multiset with its
+# own fodder, so a short or lightly-reordered fodder can produce a candidate that
+# coincidentally EMBEDS one of the clue's own words as a substring purely because the
+# letters overlap — not because the candidate pads a literal clue word onto something
+# else (the real decoy shape this check exists to catch). Concrete audited example: 2D
+# of that puzzle, fodder "באמרי קה" (7 letters), anagram candidate `באמריקה` ("in
+# America") — a real anagram of the FULL fodder, not a decoy — happens to start with
+# the same 5 letters as the clue's own first word `באמרי`, because the setter's own
+# fodder was itself built by splitting `באמריקה` into two pieces, so of course a
+# correct unscrambling resembles the split. `hidden`-mechanism candidates that embed a
+# clue word (e.g. the SAME puzzle's 9A `שלמוצרט`, literally the two adjacent clue
+# words `של`+`מוצרט` concatenated) are NOT exempted here: that one IS a genuine
+# decoy-shaped find (restating adjacent clue text verbatim), the same reasoning
+# 2026-12-23's fix already applied to a single whole word, just extended by
+# surface_contains to more than one.
+SURFACE_CONTAINS_EXTRA_EXEMPT = {'anagram'}
+
+
+def _segment_charade_all_anagram(fodder):
+    """True if EVERY part of a segment_charade candidate's fodder is itself anagram-
+    tagged. `candidates.py`'s segment_charade_candidates() builds `fodder` as
+    '<part_text>(<device>)' joined by '+', one tag per part (anagram/hidden/reversal/
+    substitution) — see its own construction (the `rec()` closure). A segment_charade
+    candidate carries the SAME anagram-vs-fodder-letter-overlap risk
+    SURFACE_CONTAINS_EXTRA_EXEMPT's docstring names, but only across the parts that are
+    THEMSELVES anagram-built; a mixed candidate (e.g. this run's audited 8A
+    `גשמינדי` = גשמי(anagram)+נדי(hidden)) still has a genuinely literal, lifted-
+    verbatim HIDDEN part contributing real decoy risk, so it is exempted only when
+    there is no such part to worry about — i.e. every part is '(anagram)'. Malformed
+    or unparseable fodder (no '(' tag at all) is treated as NOT all-anagram, the
+    conservative direction (keeps the candidate subject to the full check rather than
+    silently exempting something this function can't actually verify)."""
+    if not fodder:
+        return False
+    parts = fodder.split('+')
+    return bool(parts) and all(p.endswith('(anagram)') for p in parts)
+
+
+def _contains_mode_exempt(mechanism, fodder):
+    """Combines the blanket SURFACE_CONTAINS_EXTRA_EXEMPT mechanisms with
+    segment_charade's own per-part anagram check (see _segment_charade_all_anagram) —
+    the single call site rerank()/evalrerank() use under surface_contains=True."""
+    if mechanism in SURFACE_CONTAINS_EXTRA_EXEMPT:
+        return True
+    if mechanism == 'segment_charade':
+        return _segment_charade_all_anagram(fodder)
+    return False
 
 
 def _dict_priority_map():
@@ -581,7 +680,7 @@ def _dict_priority_map():
 
 
 def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=False,
-           encoder='alephbert', surface_penalty=False):
+           encoder='alephbert', surface_penalty=False, surface_contains=False):
     """Stable-sorts candidate dicts (candidates.py's own shape, each with an 'answer'
     key) by embed_fit score, descending; ties preserve candidates.py's own
     mechanism-priority order. Returns NEW dicts (each carries an 'embed_fit' key);
@@ -619,12 +718,23 @@ def rerank(clue_text, cands, dict_only=False, strip_fodder=False, whiten_scores=
     caught, measured directly on that exact clue (module docstring, 2026-12-23 entry).
     Same sentinel as dict_only, by design: both represent "not a real candidate for this
     embedding question," and sharing the floor keeps their relative order a plain
-    mechanism-priority tiebreak rather than inventing a second, uncalibrated scale."""
+    mechanism-priority tiebreak rather than inventing a second, uncalibrated scale.
+
+    surface_contains (2026-12-24): a no-op unless surface_penalty=True is ALSO set.
+    When both are True, is_clue_surface_word() is called with contains=True, so a
+    multi-word candidate that EMBEDS a clue word (not just equals one) is also pinned
+    — see is_clue_surface_word()'s own docstring and the module docstring's 2026-12-24
+    section for why the exact-match check alone structurally cannot reach this case.
+    Also exempts via _contains_mode_exempt() when surface_contains=True — see that
+    function and SURFACE_CONTAINS_EXTRA_EXEMPT's docstring for the audited `anagram`
+    false-positive it closes (a coincidental letter-overlap with the fodder, not a
+    genuine padding decoy) and segment_charade's own per-part refinement."""
     lexmap = _dict_priority_map() if dict_only else None
     scored = []
     for i, c in enumerate(cands):
-        if surface_penalty and c.get('mechanism') not in SURFACE_WORD_EXEMPT_MECHANISMS \
-                and is_clue_surface_word(clue_text, c['answer']):
+        if surface_penalty and not (surface_contains and _contains_mode_exempt(c.get('mechanism'), c.get('fodder'))) \
+                and c.get('mechanism') not in SURFACE_WORD_EXEMPT_MECHANISMS \
+                and is_clue_surface_word(clue_text, c['answer'], contains=surface_contains):
             s = NOT_DICT_TIER_SENTINEL
         elif dict_only and lexmap.get(c['answer']) != 1:
             s = NOT_DICT_TIER_SENTINEL
@@ -655,7 +765,8 @@ NON_RETRIEVAL_MECHANISMS = {
 # gold is used only to SCORE the outcome after generation, never to generate.
 # ---------------------------------------------------------------------------
 def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder=False,
-                whiten_scores=False, encoder='alephbert', surface_penalty=False):
+                whiten_scores=False, encoder='alephbert', surface_penalty=False,
+                surface_contains=False):
     sys.path.insert(0, HERE)
     import candidates as cand_mod
 
@@ -680,9 +791,13 @@ def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder
             # candidate at all (excluding the two exempt mechanisms)? Answers "does the
             # mechanism fire on real data" the same way every other lever here reports
             # it, separate from whether gold itself was ever in the pool to be rescued.
+            # surface_contains (2026-12-24): same pins/clues counters, but is_clue_surface_word
+            # is called in CONTAINS mode, so this also counts multi-word padding decoys;
+            # _contains_mode_exempt() applies the same refinement rerank() uses (see there).
             pins = sum(1 for c in cands
-                        if c.get('mechanism') not in SURFACE_WORD_EXEMPT_MECHANISMS
-                        and is_clue_surface_word(r['clue_text'], c['answer']))
+                        if not (surface_contains and _contains_mode_exempt(c.get('mechanism'), c.get('fodder')))
+                        and c.get('mechanism') not in SURFACE_WORD_EXEMPT_MECHANISMS
+                        and is_clue_surface_word(r['clue_text'], c['answer'], contains=surface_contains))
             if pins:
                 surface_decoy_clues += 1
                 surface_decoy_pins += pins
@@ -694,7 +809,8 @@ def evalrerank(dataset_path, split=None, max_n=25, dict_only=False, strip_fodder
         recall_hit += 1
         reranked = rerank(r['clue_text'], cands, dict_only=dict_only,
                            strip_fodder=strip_fodder, whiten_scores=whiten_scores,
-                           encoder=encoder, surface_penalty=surface_penalty)
+                           encoder=encoder, surface_penalty=surface_penalty,
+                           surface_contains=surface_contains)
         re_rank = [c['answer'] for c in reranked].index(gold) + 1
         base_top1 += base_rank == 1
         rerank_top1 += re_rank == 1
@@ -1034,6 +1150,88 @@ def selftest():
           f'(expected True)')
     ok &= not_surface and gen['embed_fit'] != NOT_DICT_TIER_SENTINEL
 
+    print("\n--- 2026-12-24 NEW: is_clue_surface_word(contains=True) also flags a "
+          "MULTI-WORD candidate that EMBEDS a clue word, not just one equal to it -- "
+          "the exact-match check alone structurally cannot reach this (no single "
+          "words_of() member is ever a multi-word candidate string) ---")
+    clue_pad = 'פרח יפה בגינה ליד הבית'
+    cand_pad = 'ורדפרח'  # a made-up 2-part concatenation EMBEDDING the clue word 'פרח'
+    exact_false = not is_clue_surface_word(clue_pad, cand_pad)
+    contains_true = is_clue_surface_word(clue_pad, cand_pad, contains=True)
+    print(f'  exact mode says False (correct, a multi-word string is never exactly one '
+          f'clue word): {exact_false} (expected True); contains=True: {contains_true} '
+          f'(expected True)')
+    ok &= exact_false and contains_true
+
+    print("--- contains=True respects MIN_SURFACE_CONTAINS_LEN: a clue word shorter "
+          "than the threshold (here 'לא', 2 letters) must NOT trip the check by "
+          "coincidence -- only length>=3 clue words count ---")
+    clue_short = 'פרח ליד הבית, לא ורד'
+    cand_short = 'שלאב'  # contains the 2-letter clue word 'לא' as a substring, nothing else
+    short_contains = is_clue_surface_word(clue_short, cand_short, contains=True)
+    print(f'  candidate containing only a 2-letter clue word: {short_contains} '
+          f'(expected False)')
+    ok &= not short_contains
+
+    print("--- rerank(surface_penalty=True, surface_contains=True): the padding "
+          "candidate above gets pinned to the sentinel; surface_contains=False (the "
+          "default) leaves it scored normally, since the exact-match check alone "
+          "cannot see a multi-word embed ---")
+    cands_contains = [
+        {'answer': cand_pad, 'mechanism': 'charade', 'fodder': 'x'},  # pads clue word פרח
+        {'answer': 'ורד', 'mechanism': 'pattern', 'fodder': 'y'},     # unrelated real word
+    ]
+    out_sc_on = rerank(clue_pad, cands_contains, surface_penalty=True, surface_contains=True)
+    out_sc_off = rerank(clue_pad, cands_contains, surface_penalty=True, surface_contains=False)
+    pin_on = next(c for c in out_sc_on if c['answer'] == cand_pad)
+    pin_off = next(c for c in out_sc_off if c['answer'] == cand_pad)
+    print(f'  surface_contains=True: pinned={pin_on["embed_fit"] == NOT_DICT_TIER_SENTINEL} '
+          f'(expected True)   surface_contains=False: pinned='
+          f'{pin_off["embed_fit"] == NOT_DICT_TIER_SENTINEL} (expected False)')
+    ok &= pin_on['embed_fit'] == NOT_DICT_TIER_SENTINEL and pin_off['embed_fit'] != NOT_DICT_TIER_SENTINEL
+    same_set_sc = {c['answer'] for c in cands_contains} == {c['answer'] for c in out_sc_on}
+    print(f'  same answer set and count (never drops): {same_set_sc and len(out_sc_on) == len(cands_contains)} '
+          f'(expected True)')
+    ok &= same_set_sc and len(out_sc_on) == len(cands_contains)
+
+    print("--- SURFACE_CONTAINS_EXTRA_EXEMPT: an 'anagram' candidate that coincidentally "
+          "CONTAINS a clue word is NOT pinned under contains=True -- audited 2026-12-24 "
+          "on real data (2D of 2026-06-05: fodder 'באמרי קה' anagrams cleanly to "
+          "'באמריקה', which happens to start with the clue's own word 'באמרי' purely "
+          "because anagram output shares its fodder's letters, not because it pads a "
+          "literal clue word onto extra material) -- while a non-exempt mechanism "
+          "(e.g. 'charade') making the SAME kind of embed is still caught, so the "
+          "exemption is scoped to the mechanism, not a blanket relaxation ---")
+    clue_anag = 'באמרי קה הכסף לא מתחשב'
+    cands_anag_exempt = [
+        {'answer': 'באמריקה', 'mechanism': 'anagram', 'fodder': 'באמרי קה'},
+        {'answer': 'באמריקאי', 'mechanism': 'charade', 'fodder': 'x'},  # same embed, different mechanism
+    ]
+    out_anag = rerank(clue_anag, cands_anag_exempt, surface_penalty=True, surface_contains=True)
+    anag_cand = next(c for c in out_anag if c['answer'] == 'באמריקה')
+    charade_cand = next(c for c in out_anag if c['answer'] == 'באמריקאי')
+    print(f'  anagram candidate NOT pinned: {anag_cand["embed_fit"] != NOT_DICT_TIER_SENTINEL} '
+          f'(expected True)   charade candidate (same embed) IS pinned: '
+          f'{charade_cand["embed_fit"] == NOT_DICT_TIER_SENTINEL} (expected True)')
+    ok &= anag_cand['embed_fit'] != NOT_DICT_TIER_SENTINEL \
+        and charade_cand['embed_fit'] == NOT_DICT_TIER_SENTINEL
+
+    print("--- segment_charade's own per-part refinement (_segment_charade_all_anagram): "
+          "exempt only when EVERY part of the fodder is anagram-tagged -- a mixed "
+          "candidate (one anagram part + one genuinely literal hidden part) keeps the "
+          "real decoy risk the hidden part brings, audited 2026-12-24 on the SAME "
+          "puzzle's 8A ('גשמי(anagram)+דינ(anagram)' all-anagram vs. "
+          "'גשמי(anagram)+נדי(hidden)' mixed) ---")
+    all_anagram_fodder = 'גשמי(anagram)+דינ(anagram)'
+    mixed_fodder = 'גשמי(anagram)+נדי(hidden)'
+    print(f'  all-anagram fodder exempt: {_segment_charade_all_anagram(all_anagram_fodder)} '
+          f'(expected True)   mixed fodder exempt: {_segment_charade_all_anagram(mixed_fodder)} '
+          f'(expected False)   empty/malformed fodder exempt: '
+          f'{_segment_charade_all_anagram("")} (expected False, the conservative default)')
+    ok &= _segment_charade_all_anagram(all_anagram_fodder) \
+        and not _segment_charade_all_anagram(mixed_fodder) \
+        and not _segment_charade_all_anagram('')
+
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok
 
@@ -1052,30 +1250,33 @@ def main():
         whiten_scores = '--whiten' in sys.argv
         encoder = 'sts' if '--sts' in sys.argv else ('hallelu' if '--hallelu' in sys.argv else 'alephbert')
         surface_penalty = '--surface-penalty' in sys.argv
+        surface_contains = '--surface-contains' in sys.argv
         rest = [a for a in sys.argv[2:]
-                if a not in ('--whiten', '--sts', '--hallelu', '--surface-penalty')]
+                if a not in ('--whiten', '--sts', '--hallelu', '--surface-penalty', '--surface-contains')]
         clue = rest[0]
         cands = [{'answer': norm(c), 'mechanism': 'cli', 'fodder': None}
                   for c in rest[1:]]
         for c in rerank(clue, cands, whiten_scores=whiten_scores, encoder=encoder,
-                         surface_penalty=surface_penalty):
+                         surface_penalty=surface_penalty, surface_contains=surface_contains):
             print(f'{c["embed_fit"]:.4f}\t{c["answer"]}')
     elif cmd == 'eval':
-        flags = {'--dict-only', '--strip-fodder', '--whiten', '--sts', '--hallelu', '--surface-penalty'}
+        flags = {'--dict-only', '--strip-fodder', '--whiten', '--sts', '--hallelu',
+                  '--surface-penalty', '--surface-contains'}
         rest = [a for a in sys.argv[2:] if a not in flags]
         dict_only = '--dict-only' in sys.argv[2:]
         strip_fodder = '--strip-fodder' in sys.argv[2:]
         whiten_scores = '--whiten' in sys.argv[2:]
         encoder = 'sts' if '--sts' in sys.argv[2:] else ('hallelu' if '--hallelu' in sys.argv[2:] else 'alephbert')
         surface_penalty = '--surface-penalty' in sys.argv[2:]
+        surface_contains = '--surface-contains' in sys.argv[2:]
         path = rest[0]
         split = rest[1] if len(rest) > 1 else None
         res = evalrerank(path, split, dict_only=dict_only, strip_fodder=strip_fodder,
                           whiten_scores=whiten_scores, encoder=encoder,
-                          surface_penalty=surface_penalty)
+                          surface_penalty=surface_penalty, surface_contains=surface_contains)
         print(f"total clues: {res['total']}   recall_hit: {res['recall_hit']}"
               f"   dict_only={dict_only}   strip_fodder={strip_fodder}   whiten={whiten_scores}"
-              f"   encoder={encoder}   surface_penalty={surface_penalty}")
+              f"   encoder={encoder}   surface_penalty={surface_penalty}   surface_contains={surface_contains}")
         print(f"base_top1: {res['base_top1']}   rerank_top1: {res['rerank_top1']}")
         print(f"base_mrr: {res['base_mrr']:.3f}   rerank_mrr: {res['rerank_mrr']:.3f}")
         print(f"moved_up: {res['moved_up']}   moved_down: {res['moved_down']}   "

@@ -4650,3 +4650,46 @@ this project already does — explicit, rule-based exclusion of the offending ca
 treats as the standard mitigation rather than something a better encoder would obviate.
 No new technique to try here; the actionable finding this run was in this project's own
 code (the exemption bug), not in the literature.
+
+## 2026-12-24: cryptic-clue reranking + Hebrew surface-overlap bias — no new technique, one weak corroboration
+
+Two searches, following today's chosen lever (extending `is_clue_surface_word` from
+exact whole-word match to a CONTAINS check, per 2026-12-20's own second named next
+step).
+
+"cryptic crossword definition fit scoring candidate reranking embedding 2026": surfaced
+nothing newer than the Andrews & Witteveen (2025) generate-candidates-then-formally-
+verify family already logged repeatedly since 2026-08-06/09, Hill et al.'s definition-
+model work (2015/2018, pre-dates this project and is already in RESULTS.md's lineage),
+and general cryptic-clue-structure background (arXiv:2104.08620, "Decrypting Cryptic
+Crosswords"). No embedding-reranking paper targets definition-fit for cryptics
+specifically; this reconfirms, not just repeats, 2026-11-27's own standing read that the
+field has nothing purpose-built here.
+
+"Hebrew BERT embedding lexical overlap bias surface form similarity 2026": no paper
+studies Hebrew BERT's surface-overlap bias directly, but one new, honestly-weak
+corroboration not previously logged — Yona et al. (arXiv:2606.13218), "When Similar
+Means Different: Evaluating LLMs on Arabic-Hebrew Cognates" — reports LLMs lean on
+SURFACE similarity and struggle to separate false friends (cognates that look alike but
+mean differently) from true cognates across the two languages. Judged: a different
+model class (generative LLMs, not a frozen BERT embedding), a different task (cross-
+language false-friend detection, not same-language clue/candidate fit), and a different
+kind of surface similarity (shared orthography across two languages' COGNATE pairs, not
+one clue's own literal word reappearing as a candidate) — transfers only at the most
+general level ("surface form competes with meaning in Hebrew-adjacent NLP, across
+several unrelated setups now"), the same holding this project's own `is_clue_surface_word`
+already independently discovered and fixed with a rule-based check, not a lead toward a
+better encoder or a new technique. Also noted but NOT pursued: MiqraBERT
+(arXiv:2606.19638, Biblical Hebrew sentence-BERT fine-tuning) — a further STS-tuned
+Hebrew sentence encoder, in the same family as `sts`'s already-measured
+`alephbertgimmel`, but trained on Biblical/liturgical text, a register this project's
+clues are not (PLAYBOOK.md's own corpus is modern conversational/cultural Hebrew) — a
+plausible but unconfirmed encoder swap if `sts`'s domain mismatch is ever specifically
+diagnosed as the residual's cause; not attempted today, out of this run's one-lever
+scope.
+
+Net: no new technique found, for the fourth consecutive research pass on this item
+(2026-12-20/21/23/24) — the literature keeps re-confirming the general phenomenon this
+project already found and fixed by hand, never offering a purpose-built alternative.
+Proceeding with today's own internal, code-level lever (CONTAINS-mode surface check)
+rather than another literature sweep.
