@@ -4,6 +4,68 @@ One entry per run: what was found, one-line summary, and an honest judgement of 
 it transfers to a Hebrew cryptic solver with an 8k-clue corpus. Default skepticism: most
 crossword-AI work targets non-cryptic (American-style) puzzles and does not transfer.
 
+## 2027-01-01
+
+First run since 2026-09-07 (the gap between those two log entries was filled with
+nativ/site-UI work, not solver levers — see DAILY.md's log). Bootstrap ran clean this
+time: `./bootstrap.sh --dev-only` gave 52 puzzles / 1,457 clues (14across fully reachable,
+no captcha wall today), hspell, culture entities, and a freshly-rebuilt (bootstrap-only,
+528-head-word) substitution table.
+
+**"cryptic crossword wordplay definition span detection LLM 2026"** and **"cryptic
+crossword solver candidate generation constraint satisfaction 2026"** (general search).
+Surfaced the same standing paper family (2412.09012, 2407.08824, 2506.04824, 2406.09043,
+2205.09665 — all previously logged here) plus one genuinely new hit:
+
+**NEW: "Darmok: Championship Cryptic Crossword Solving via Constraint Tightening and
+Resilient Orchestration" (arXiv 2611.13557, Nov 2026).** Abstract + fetch attempt (full
+text not retrievable via WebFetch, abstract only): cross-checks clues across three
+independent models in rounds, uses verified crossing letters to unlock harder clues
+("constraint tightening"), fills remaining gaps with a whole-puzzle model + dictionary
+lookup without overwriting confirmed letters, and wraps every step in fallback chains
+for API stalls/timeouts/refusals ("resilient orchestration" — the paper reports removing
+this barely changes average accuracy but matters a lot in worst-case runs). **Transfer:
+confirms rather than extends this project's own design** — independent-run consensus
+(RESULTS.md v8), grid-propagation-without-overwrite (SOLVE_PROTOCOL.md "Grid discipline"
+v6), and per-clue retry/fallback are all already built and measured here. Nothing in the
+abstract suggests a NEW mechanism for candidate generation or definition-span detection
+specifically; it's an orchestration paper, not a wordplay-parsing one. No full-text access
+today, so this is a partial read — flagging rather than closing the loop on it.
+
+**Definition-span detection, re-considered against the scheduled task's own wording.**
+The task prompt again names "(b) definition-span detection: classify which end and solve
+the wordplay from the remainder" as a current priority. This was already explicitly
+considered and rejected twice (2026-08-19's `defspan.py` measurement: only 25% of clues
+have a mechanically-locatable single-window span, 29% of those are interior, and the
+indicator-density classifier scored 1/5 on the rest; 2026-08-26's follow-up: the
+"hypothesize each end, restrict the window scan to the residual" framing can only
+RESTRICT/re-rank `candidates.py`'s existing full-clue window scan, never grow recall,
+since residual windows are a strict subset of full-clue windows unless the definition is
+interior — which 29% of the time it is). Re-checked whether anything today's literature
+pass turned up reopens this: no — Darmok doesn't address span detection at all, and no
+other new resource surfaced. **Transfer: none — the standing 2026-08-19/08-26 verdict
+holds, do not re-attempt without a fundamentally different signal than indicator words or
+residual-restriction.**
+
+**Hebrew morphology / NLP.** No new 2026 resource beyond what's logged repeatedly since
+2026-08-06 (RFTokenizer/HebPipe/DictaBERT-seg/YAP, the 2503.14433 splintering-tokenization
+paper). A new sighting this cycle, "Beyond Word Boundaries" (arXiv 2604.17108, a Hebrew
+coreference benchmark/KibutzR corpus) and a February-2026 Turkish/Hebrew tokenization
+study: both about morphological segmentation quality for neural encoders, not about
+wordplay, definition location, or candidate generation. **Transfer: none** — this
+project's bottleneck has never been measured to be segmentation quality (PLAYBOOK.md's
+diagnosis is vocabulary/device coverage, not tokenization).
+
+**Conclusion, and the lever this run actually built.** With definition-span detection
+re-confirmed dead-end (twice over, now a third time) and no new external candidate-
+generation technique in the literature, today's lever is the queue's own concrete,
+still-open internal gap from item 1: "(b) substitution- and homograph-aware generation...
+the mined substitution table needs to cover multi-part charades (3+ segments), not just
+1-2 word coverage of the FULL answer length." Built `substitution_chain_candidates()` in
+`solver/candidates.py` — see DAILY.md for the measured (negative) result and why it is
+informative rather than merely null: it isolates the true bottleneck (table density) from
+the part-count hypothesis the queue itself had proposed.
+
 ## 2026-08-30
 
 Bootstrap hit the same hard 14across wall as 2026-08-19/08-26/08-27/08-28 (4 consecutive

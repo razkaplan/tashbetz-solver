@@ -21,9 +21,72 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **Definition-span locatable rate (new, offline, diagnostic)** | **25% (7/28)** have mechanically-locatable single-window wordplay; of those 29% (2/7) are interior, not edge; classifier agreement on edge cases **1/5** | not a target — this diagnostic KILLED the lever, see log |
 | **`solve_pass.py` LIVE blind trial — cumulative (3 trials)** | **40% precision (2/5 committed)**: 2026-08-16 was 1/2 on a partial 21/28-clue puzzle (2026-06-12); 2026-08-22 was **0/2**, 7.1% coverage, on a FULL 28/28-clue puzzle (2026-05-15); **2026-08-27 is 1/1 = 100% precision but 5.3% coverage (1/19), 0% suggestion hit-rate (0/10)**, on 2026-07-10 (19/28 clues) — FIRST trial run with `retrieval_candidates` live (wired 2026-08-25, never live-trialed since); it contributed ZERO candidates all puzzle (grepped the transcript for `(retrieval, fodder=` hits — none), matching today's own offline recall@N finding on this same puzzle (0/19 with or without retrieval); the one correct commit came from `wiki.py` culture-fact lookup, not from any candidate generator | n=5 — still small; retrieval's live debut is a null result on this puzzle, not a regression, but not the coverage lift the queue hoped for either; see log |
 | **Candidate recall@N with `culture_category_candidates` added (new, offline, definition-driven)** | **0% (0/28)**, on 2026-06-19 — mechanism fired on only 1/28 clues (avg candidates/clue 10.5 → 11.4); its one firing (339 raw candidates, an "author" category hit) matched 0 gold | not yet a target — small-n diagnostic, see log |
+| **`substitution_chain_candidates` fire rate (new, offline, 3-4 word multi-part charade)** | **0/28 clues fired, 0 candidates generated** (not just 0 correct) on 2026-06-05 — diagnosed to substitution-table coverage: only 19/149 (13%) of this puzzle's clue words have any mined substitute at all, never 3 consecutive; the existing 1-2 word `substitution_candidates` DOES fire (4/28) on the same puzzle/table, confirming the mechanism works and the gap is data density, not code | not yet a target — n=1 diagnostic; see log |
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
-Last lever added (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
+Last lever added (2027-01-01): **`substitution_chain_candidates` (solver/candidates.py)
+— queue item 1's own named gap, "the mined substitution table needs to cover multi-part
+charades (3+ segments), not just 1-2 word coverage of the FULL answer length."** First
+run since 2026-09-07 (the gap was filled with nativ/site-UI work, not solver levers — see
+log). Bootstrap clean (52/52 puzzles, 1,457 clues, 14across fully reachable). Generalized
+`substitution_candidates`'s existing 1-word/2-adjacent-word logic to 3-4 ADJACENT clue
+words, each standing for one of its mined substitutes, concatenated in clue order — same
+adjacency+full-length-only precision discipline as the existing mechanism, to avoid the
+combinatorial false-positive explosion an unrestricted part search already measured weak
+(charade.py, 2026-08-08, 2.8% recall). 6 new selftests added (3-word chain, 4-word chain,
+a missing-link window firing nothing), all passing; `candidates.py selftest` and the 3
+other affected selftests (lexicon, substitutions, prove) re-run clean.
+TRANSCRIBED a dev puzzle from scratch to measure it for real: 2026-06-05 (this project's
+original v2/v3/v8 baseline puzzle), from `data/images/2026-06-04.jpg`. All 28 enum sums
+validated against the grid-derived answer length from the freshly-scraped
+`data/answers/by_date/2026-06-05.json` (14across worked fully this run) — **0/28
+mismatches** on first transcription (helped by this puzzle's long measurement history
+giving high confidence in the column-layout quirks: the אופקי column splits across two
+print columns, wrapping clue 19's tail into the אנכי column's opening lines, already
+documented here for other dates).
+MEASURED, controlled before/after (monkeypatched `substitution_chain_candidates` to `[]`
+for the "before" run, same `recall_eval` call otherwise — no CLI ablation flag exists yet
+for this specific mechanism): **0/28 → 0/28, a flat, literal no-op on this puzzle: the
+mechanism fired ZERO candidates on ALL 28 clues**, not just zero correct ones. Diagnosed,
+not just reported: checked substitution-table coverage directly on this puzzle's 149 clue
+words against the freshly-rebuilt (bootstrap-only, 514-head-word) table — only 19/149
+words (13%) have ANY mined substitute at all, and they appear scattered, never 3 in a row.
+At that single-word hit rate, P(3 consecutive words all covered) ≈ 0.13³ ≈ 0.2%, so zero
+fires across this puzzle's ~120 candidate 3-word windows is the expected outcome, not a
+bug. The existing 1-2 word `substitution_candidates` mechanism, for contrast, DOES fire on
+this same puzzle (4/28 clues) — confirming the code path works and the table loads; it is
+specifically the AND-of-3-consecutive-coverage requirement that the data can't support yet.
+AUDITED (mandatory gate): `lexicon.held_out_answers()` and `substitutions.held_out()` both
+confirmed (computed, not assumed) to block all 28 of this puzzle's own gold answers —
+`gold_norm - blocked` empty for both. No forbidden reads: 14across was used only through
+`bootstrap.sh`'s normal scrape (the legitimate answers-corpus source), and clue text came
+only from the public CDN image; the answers site was never queried for clue text or
+browsed for this puzzle's solution. No implausibility concern — the result is exactly
+flat (0→0), the opposite of a suspicious jump.
+HONEST READ: this sharpens, rather than merely repeats, the 2026-08-20 negative finding
+for 1-2-word substitution/homograph generation. The queue's own diagnosis ("needs
+multi-part charade coverage") was a reasonable hypothesis but the code built here shows
+the REAL binding constraint is substitution-table DENSITY, not part-count: an
+adjacency-AND-coverage mechanism of any part-count is structurally unable to fire until
+enough clue words individually have a mined substitute that 3+ of them land next to each
+other. Growing the mined corpus (the standing "grow the corpus" queue item, already in
+progress via the separate `crawl_defs.py` private-defs pipeline, though substitutions.py
+mines from a DIFFERENT source — the main+secondary crowd-EXPLANATION corpus, not
+note.co.il/mordo) is the concrete next step for this exact mechanism, not a different part
+count or window shape.
+NOT DONE, honestly: measured on only ONE puzzle (n=1) — a second dev puzzle would need its
+own from-scratch transcription, which this run's one-lever budget did not stretch to;
+did not attempt the committed (larger, 2,220-head-word) `solver/lex/substitutions.json`
+even as an unreported diagnostic, since that file very likely includes 2026-06-05's own
+crowd explanations (it predates the held-out exclusion `candidates.py`'s in-memory rebuild
+enforces) and checking coverage against it risks exactly the kind of habit this project's
+audit discipline exists to prevent, even for a "just curious" peek; did not act on the
+still-open DAILY.md-as-leak-vector finding (flagged 2026-08-22, disclosed again
+2026-08-30) beyond continuing to avoid repeating any specific gold string in this entry's
+prose where a shorter phrasing would do; did not merge or otherwise act on any open PR
+(none were visible to inspect this run).
+
+Previous lever (2026-08-30): **closed 2026-08-29's own "NOT DONE" gap: re-measured
 `retrieval_candidates` on 2026-06-26 — the puzzle 2026-08-28/08-29 both flagged as still
 needing a bigger corpus and no run had finished re-transcribing — this time FULLY (28/28
 clues, not the 18/28 partial 2026-08-26 left) and against a corpus grown far past any
@@ -451,7 +514,17 @@ propagated), `blank`. Score with `python3 evals/run_eval.py <file>`.
    PLAYBOOK.md diagnosis (setter leans on these devices) may still be right even though
    this implementation of them didn't capture it — candidate: the mined substitution
    table needs to cover multi-part charades (3+ segments), not just 1-2 word coverage of
-   the FULL answer length, which is what today's version required. A separate, earlier
+   the FULL answer length, which is what today's version required.
+   **TRIED 2027-01-01 (`substitution_chain_candidates`, see log): the 3-4-word
+   generalization was built and unit-tested clean, but fired ZERO candidates on a freshly
+   transcribed dev puzzle (2026-06-05, 28/28 clues) — diagnosed to substitution-TABLE
+   DENSITY (only 13% of this puzzle's clue words have any mined substitute at all), not to
+   part-count or mechanism shape. Do not re-attempt wider part-counts or different window
+   shapes on this same table; the lever that would actually test this device is growing
+   the crowd-EXPLANATION corpus substitutions.py mines from (the main+secondary corpus,
+   2,220 head words in the committed-but-not-reconstructible file vs today's 514 from
+   bootstrap alone) — not a bigger private_defs corpus, which feeds a different mechanism
+   (retrieval_candidates).** A separate, earlier
    attempt at this same lever (2026-08-17, see log) measured the same negative result on
    a THIRD dev puzzle (2026-04-03, 4.0% recall unchanged) with an independently-written
    version of these two mechanisms — two different implementations, two different
@@ -2427,3 +2500,90 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   "כולם חפצים מהבית" theme (an אוטובוס was due to appear on 09-08).
   Gates: ui_smoke 9/9 pages at both widths, topicgen_eval 52/52 boards,
   url_guard clean (6,071 URLs, none dropped), nativ regression 22/22.
+
+- 2027-01-01: **`substitution_chain_candidates`, queue item 1's own named multi-part-
+  charade gap** — first solver-lever run since 2026-08-30 (2026-08-31 through 2026-09-07
+  were nativ/site-UI work, not solver levers). `./bootstrap.sh --dev-only` clean: 52/52
+  puzzles, 1,457 clues, 14across fully reachable (no captcha wall), hspell, culture
+  entities, a freshly in-memory-rebuilt substitution table (514 head words from the
+  bootstrap-only 52-puzzle corpus — smaller than the committed 2,220-head-word file built
+  from a secondary corpus bootstrap.sh cannot fetch).
+  RESEARCH (RESEARCH.md has the full entry): general search for definition-span and
+  candidate-generation work surfaced the same standing paper family plus one new hit,
+  "Darmok" (arXiv 2611.13557, Nov 2026) — abstract-only read confirms this project's own
+  design (consensus across independent runs, grid-propagation without overwriting
+  confirmed letters, per-clue fallback chains) rather than suggesting anything new for
+  candidate generation or definition-span detection specifically. Re-checked the scheduled
+  task's own "(b) definition-span detection" priority against the literature: still a
+  confirmed dead end per 2026-08-19/08-26's standing findings (25% locatable rate, 29% of
+  those interior, indicator-density classifier 1/5, and the residual-restriction framing
+  can only narrow candidates.py's existing full-clue scan, never grow recall). Nothing
+  found reopens it. Hebrew-morphology search turned up a new coreference benchmark and a
+  tokenization study, both about segmentation quality for neural encoders, not wordplay or
+  candidate generation — no transfer.
+  IMPLEMENTED: `substitution_chain_candidates()` in `solver/candidates.py`, generalizing
+  the existing `substitution_candidates`'s 1-word/2-adjacent-word logic to 3-4 ADJACENT
+  clue words, each standing for one of its mined substitutes, concatenated in clue order.
+  Same adjacency + exact-full-length-match discipline as the existing mechanism (capped at
+  4 parts, with a combinatorial-fanout guard) — deliberately not an open-ended part search,
+  which an earlier attempt (`charade.py`, 2026-08-08) already measured weak (2.8% recall)
+  for exactly the false-positive-explosion reason. Added to `generate()`'s candidate pool
+  in the same priority tier as the existing substitution/homograph mechanisms. 3 new
+  selftests (3-word chain, 4-word chain, a window with one uncovered word firing nothing),
+  all passing; `candidates.py selftest` and the 3 other affected selftests (`lexicon.py`,
+  `substitutions.py`, `prove.py`) re-run clean.
+  TRANSCRIBED `data/clues/2026-06-05.json` from scratch (this project's original v2/v3/v8
+  baseline puzzle) by reading `data/images/2026-06-04.jpg` directly — all 28 clues, number,
+  direction, Hebrew text, enumeration. Figured out this date's specific column-wrap: the
+  printed אופקי (across) column only fits clues 1-16 before running out of vertical space,
+  so clues 19/20/22/23/24 print in the אנכי (down) column's print area instead, with clue
+  19's own text split so its tail ("ממנו, כפי ששמענו") opens the down-clue column before
+  "20." begins — the same wrap failure mode this file has documented for other dates
+  (2026-06-26, 2026-08-22's across-1-13 investigation), now confirmed on this one too.
+  VALIDATED every enum sum against the grid-derived answer length from the freshly-scraped
+  `data/answers/by_date/2026-06-05.json`: **0/28 mismatches** on the first transcription
+  pass (`python3 solver/build_dataset.py` → "28 rows across 1 puzzles; len mismatches: 0;
+  missing answers: 0"), no reversed-enumeration quirk on this date.
+  MEASURED, controlled before/after (no CLI ablation flag exists yet for this one
+  mechanism, so monkeypatched `substitution_chain_candidates` to return `[]` for the
+  "before" run inside one Python process, same `recall_eval` call otherwise): **0/28 →
+  0/28 — the mechanism generated ZERO candidates on ALL 28 clues**, not merely zero
+  correct ones (confirmed directly by calling it standalone against every clue in the
+  dataset: 0 fires, 0 total candidates). DIAGNOSED rather than left as a bare null:
+  checked substitution-table coverage against this puzzle's 149 clue words directly — only
+  19 (13%) have any mined substitute at all, and none of the handful of hits land 3 in a
+  row. At a 13% single-word hit rate, three consecutive covered words has expected
+  probability ≈0.2%, so zero fires across this puzzle's ~120 three-word windows is exactly
+  what the arithmetic predicts, not a code defect. For contrast, the EXISTING 1-2-word
+  `substitution_candidates` mechanism DOES fire on this same puzzle against this same
+  table (4/28 clues, all false positives but real candidates) — confirming the table loads
+  correctly and the new code's zero is a genuine data-density finding, not a wiring bug.
+  AUDITED (mandatory gate): `lexicon.held_out_answers()` and `substitutions.held_out()`
+  both computed (not assumed) to block all 28 of this puzzle's own gold answers —
+  `gold_norm - blocked` empty for both. No forbidden reads: 14across was used only through
+  bootstrap's normal answers-corpus scrape; clue text came only from the public Haaretz CDN
+  image; the answers/solution site was never browsed or queried for this puzzle's clue
+  text or as a shortcut. No implausibility concern — the result is exactly flat (0 -> 0),
+  the opposite of a suspicious jump, so no further scrutiny was triggered by that rule.
+  HONEST READ: this is a clean, well-isolated negative result that sharpens the standing
+  2026-08-20 diagnosis rather than repeating it. The queue's own hypothesis ("needs
+  multi-part charade coverage") was reasonable but not sufficient to predict a recall gain
+  by itself — the code built here shows the actual binding constraint is substitution-
+  table DENSITY: an adjacency-AND-coverage mechanism of any part-count structurally cannot
+  fire until enough individual clue words have a mined substitute that several land next
+  to each other. This does not mean the underlying device (setter chains several
+  substituted fragments into one answer) is rare in this setter's clues — PLAYBOOK.md's
+  diagnosis that the setter leans on these devices stands untested by this result, because
+  the table, not the device, is what's thin.
+  NOT DONE, honestly: measured on only ONE puzzle (n=1) — a second data point would need
+  its own from-scratch transcription, which this run's one-lever budget did not stretch
+  to; deliberately did NOT check the committed (larger) `solver/lex/substitutions.json` as
+  an informal diagnostic either, since it almost certainly includes 2026-06-05's own crowd
+  explanations (it predates the held-out exclusion this file's in-memory rebuild enforces)
+  and peeking at it — even just for a coverage-rate statistic, not a specific answer —
+  risks exactly the kind of habit the audit discipline here exists to prevent; did not grow
+  the crowd-explanation corpus substitutions.py mines from (the concrete next step this
+  entry itself identifies for this lever); did not merge or otherwise act on any open PR
+  (none were visible this run); did not re-measure any other existing mechanism or revisit
+  the DAILY.md-as-leak-vector finding beyond continuing to avoid naming specific gold
+  strings unnecessarily in this entry's own prose.

@@ -20,6 +20,13 @@ This module does exactly that, per clue, with no LLM involved:
                           cover the FULL answer length. Rebuilt in-memory with held-out
                           clues excluded (see sub_fwd()) rather than trusting the
                           committed lex/substitutions.json, which predates that exclusion.
+  - substitution_chain_candidates: generalizes the above from 1-2 words to 3-4 ADJACENT
+                          clue words, each standing for one of its mined substitutes,
+                          concatenated in clue order — the multi-part charade gap DAILY.md's
+                          lever queue named explicitly ("the mined substitution table needs
+                          to cover multi-part charades (3+ segments), not just 1-2 word
+                          coverage"). Still adjacency-restricted and full-length-only, same
+                          precision discipline as substitution_candidates.
   - homograph_candidates: the setter's signature device — a clue word already has another
                           sense (lex/ambiguities.json) that matches the enum length, so it
                           IS the answer undisguised. Cannot invent an answer that isn't
@@ -58,7 +65,7 @@ CLI:
   python3 solver/candidates.py recall data/dataset/clues.jsonl eval --no-retrieval  # ablation
   python3 solver/candidates.py selftest
 """
-import sys, os, re, json
+import sys, os, re, json, itertools
 from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -227,6 +234,43 @@ def substitution_candidates(clue_text, target_len, table=None):
                 if len(joined) == target_len and joined in words:
                     out.append({'answer': joined, 'mechanism': 'substitution',
                                 'fodder': f'{ws[i]}+{ws[i + 1]}'})
+    return out
+
+
+def substitution_chain_candidates(clue_text, target_len, table=None, max_parts=4):
+    """Multi-part charade via the mined substitution table — generalizes
+    substitution_candidates (1 word, or 2 ADJACENT words) to 3 and 4 adjacent words, each
+    standing for one of its mined substitutes, concatenated in clue order. This is the
+    concrete gap DAILY.md's lever queue named for item 1 after the 2026-08-20 negative
+    result: "the mined substitution table needs to cover multi-part charades (3+ segments),
+    not just 1-2 word coverage of the FULL answer length, which is what today's version
+    required." Deliberately still bounded (adjacency + exact full-length match, capped at
+    4 parts) rather than an open-ended every-split search: an earlier unrestricted charade
+    search over a sparse table (charade.py, DAILY.md 2026-08-08) measured weak at 2.8%
+    recall because unrestricted part search combinatorially explodes false positives — this
+    keeps that same precision discipline while widening from 2 parts to 3-4.
+    `table` is injectable (tests / callers), same discipline as substitution_candidates."""
+    fwd = table if table is not None else sub_fwd()
+    words = lex()
+    ws = words_of(clue_text)
+    subs_of = lambda w: [b for b, n in fwd.get(norm(w), [])]
+    out = []
+    for k in range(3, max_parts + 1):
+        for i in range(len(ws) - k + 1):
+            window = ws[i:i + k]
+            sub_lists = [subs_of(w) for w in window]
+            if any(not lst for lst in sub_lists):
+                continue  # every word in the window must have at least one mined substitute
+            combo_count = 1
+            for lst in sub_lists:
+                combo_count *= len(lst)
+            if combo_count > 2000:
+                continue  # guard against a pathological fan-out; real tables never hit this
+            for combo in itertools.product(*sub_lists):
+                joined = ''.join(combo)
+                if len(joined) == target_len and joined in words:
+                    out.append({'answer': joined, 'mechanism': 'substitution_chain',
+                                'fodder': '+'.join(window)})
     return out
 
 
@@ -484,6 +528,7 @@ def generate(clue_text, enum, pattern=None, max_n=25, use_culture=True, use_retr
     cands = []
     cands += homograph_candidates(clue_text, target_len)
     cands += substitution_candidates(clue_text, target_len)
+    cands += substitution_chain_candidates(clue_text, target_len)
     if use_culture:
         cands += culture_category_candidates(clue_text, target_len)
     if use_retrieval:
@@ -598,6 +643,31 @@ def selftest():
     found = any(h['answer'] == norm('שלום') for h in hits)
     print(f'  found שלום as של+ום from two adjacent words: {found} (expected True)')
     ok &= found
+
+    print('--- substitution_chain device: three ADJACENT clue words\' substitutes '
+          'concatenate (the multi-part charade gap) ---')
+    sub_table3 = {norm('אחד'): [(norm('של'), 1)], norm('שני'): [(norm('ו'), 1)],
+                  norm('שליש'): [(norm('ם'), 1)]}
+    hits = substitution_chain_candidates('אחד שני שליש משהו', 4, table=sub_table3)
+    found = any(h['answer'] == norm('שלום') for h in hits)
+    print(f'  found שלום as של+ו+ם from three adjacent words: {found} (expected True)')
+    ok &= found
+
+    print('--- substitution_chain device: four ADJACENT clue words\' substitutes '
+          'concatenate ---')
+    sub_table4 = {norm('אחד'): [(norm('ש'), 1)], norm('שני'): [(norm('ל'), 1)],
+                  norm('שליש'): [(norm('ו'), 1)], norm('רביעי'): [(norm('ם'), 1)]}
+    hits = substitution_chain_candidates('אחד שני שליש רביעי סתם', 4, table=sub_table4)
+    found = any(h['answer'] == norm('שלום') for h in hits)
+    print(f'  found שלום as ש+ל+ו+ם from four adjacent words: {found} (expected True)')
+    ok &= found
+
+    print('--- substitution_chain device: a non-adjacent / missing-link window fires '
+          'nothing ---')
+    hits = substitution_chain_candidates('אחד בלבל שני שליש', 4, table=sub_table3)
+    print(f'  no hit when a word in the window lacks a substitute: {hits == []} '
+          f'(expected True)')
+    ok &= hits == []
 
     print('--- homograph device: a clue word, de-prefixed, already IS the answer ---')
     # שרה is the canonical example (PLAYBOOK.md/SOLVE_PROTOCOL.md): she sings / a female
