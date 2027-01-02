@@ -269,9 +269,16 @@ def scan(text):
         print(f'{v}: {heb_senses(s)}{via}')
 
 if __name__ == '__main__':
-    if len(sys.argv) > 1 and sys.argv[1] == 'scan':
+    if len(sys.argv) < 2:
+        # A bare `python3 solver/homographs.py` must NOT silently rebuild and overwrite
+        # the committed lex/ambiguities.json from whatever culture.json this run happens
+        # to hold (2026-12-09 finding: an agent ran this bare just to see its usage, not
+        # to rebuild, and it rewrote the committed file anyway). Only an explicit `build`
+        # does that now, matching substitutions.py's safer bare-invocation convention.
+        print(__doc__)
+    elif sys.argv[1] == 'scan':
         scan(sys.argv[2])
-    elif len(sys.argv) > 1 and sys.argv[1] not in ('build',):
-        query(sys.argv[1:])
-    else:
+    elif sys.argv[1] == 'build':
         main()
+    else:
+        query(sys.argv[1:])
