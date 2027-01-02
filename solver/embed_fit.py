@@ -175,6 +175,25 @@ mix with a genuinely literal hidden/reversal/substitution part) close both, scop
 narrowly as the audit justified — see their own docstrings and `_contains_mode_exempt()`
 for the combined check `rerank()`/`evalrerank()` both call.
 
+FIRST REAL GAIN (2027-01-02, this run's lever — measurement only, no new code path).
+Every measurement of `surface_contains`/`surface_penalty` from 2026-12-20 through
+2026-12-24 was either a pool-composition diagnostic (how many decoy candidates exist at
+all) or ran in `dict_only=True` mode, where the one recall-hit clue available each time
+already sat at rank 1 before reranking — nothing for either check to rescue. This run's
+fresh, fully audited transcription of 2026-05-29 (the canonical dev puzzle; DAILY.md has
+the full transcription/audit trail) gives the first case where `dict_only=False`
+actually matters: on 2D (`פוחזות אלו צורכות דוקא פחות יין`, gold `יחפניות`, an `anagram`
+hit), raw cosine similarity ranks a `hidden` candidate built by literally concatenating
+the clue's own 3rd/4th words (`פחות`+`יין` -> `פחותיינ`) ABOVE gold — `surface_contains`
+correctly demotes it (its fodder is not a single whole clue word, so EXACT-match mode
+structurally cannot reach it — verified directly: exact-only mode leaves gold at the
+same rank, isolating the gain to the 2026-12-24 extension specifically), moving gold
+6->5 (MRR 0.167->0.200). A small, one-position, fully-explained move — not a breakthrough
+— but the first time either check has been shown to change a real recall-hit clue's
+rank rather than only its pool composition. See `selftest()`'s 2027-01-02 case (this
+exact clue/candidate pair, frozen as a permanent regression check) and DAILY.md for the
+full measurement and audit.
+
 HALLELUBERT ENCODER (2026-12-21, this run's lever — `encoder='hallelu'` / CLI
 `--hallelu`; NEGATIVE, see DAILY.md): RESEARCH.md's search this run found HalleluBERT
 (Scheible-Schmitt, LREC 2026, arXiv:2510.21372) — a RoBERTa-style Hebrew encoder trained
@@ -1231,6 +1250,40 @@ def selftest():
     ok &= _segment_charade_all_anagram(all_anagram_fodder) \
         and not _segment_charade_all_anagram(mixed_fodder) \
         and not _segment_charade_all_anagram('')
+
+    print("--- 2027-01-02: surface_contains actually MOVES a real recall-hit clue's "
+          "rank, closing the gap named in every entry since 2026-12-20 (\"a puzzle/clue "
+          "where a surface-decoy candidate directly competes with gold in the same "
+          "slot\") -- real clue text + real gold from a fresh, fully audited "
+          "transcription of 2026-05-29 (2D), the canonical dev puzzle, whose one "
+          "mechanical hit (this exact clue) has been named openly in DAILY.md's own "
+          "log prose since 2026-08-06 and is not newly disclosed here. In bare "
+          "(dict_only=False) mode, a 'hidden' candidate built by literally "
+          "concatenating two ADJACENT clue words ('פחות'+'יין', the clue's own 3rd/4th "
+          "words) scores ABOVE gold via raw cosine similarity -- the exact distractor "
+          "shape Hagström et al. 2025 (arXiv:2502.17036) and Chen et al. 2026 "
+          "(arXiv:2609.01556) describe -- and surface_contains demotes it (the fodder "
+          "is not a single whole clue word, so EXACT-match mode structurally cannot "
+          "catch it; only contains=True can). Measured on the real dataset this run: "
+          "rank 6->5 (MRR 0.167->0.200) with contains mode; EXACT-match-only mode "
+          "left it at rank 6 (MRR unchanged), isolating the gain to the 2026-12-24 "
+          "extension specifically, not the original 2026-12-20 exact check ---")
+    clue_2d = 'פוחזות אלו צורכות דוקא פחות יין'
+    cands_2d = [
+        {'answer': 'פחותיינ', 'mechanism': 'hidden', 'fodder': 'פחות יין'},
+        {'answer': 'יחפניות', 'mechanism': 'anagram', 'fodder': 'פחות יין'},
+    ]
+    out_2d_off = rerank(clue_2d, cands_2d, encoder='sts')
+    out_2d_on = rerank(clue_2d, cands_2d, encoder='sts', surface_penalty=True, surface_contains=True)
+    decoy_off = next(c for c in out_2d_off if c['answer'] == 'פחותיינ')
+    gold_off = next(c for c in out_2d_off if c['answer'] == 'יחפניות')
+    decoy_on = next(c for c in out_2d_on if c['answer'] == 'פחותיינ')
+    print(f'  without the fix, decoy outscores gold via raw cosine similarity: '
+          f'{decoy_off["embed_fit"] > gold_off["embed_fit"]} (expected True)')
+    print(f'  with the fix, the decoy is pinned to the sentinel (no longer competes): '
+          f'{decoy_on["embed_fit"] == NOT_DICT_TIER_SENTINEL} (expected True)')
+    ok &= decoy_off['embed_fit'] > gold_off['embed_fit'] \
+        and decoy_on['embed_fit'] == NOT_DICT_TIER_SENTINEL
 
     print(f'\n{"ALL PASSED" if ok else "FAILURES ABOVE"}')
     return ok

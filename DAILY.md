@@ -72,10 +72,145 @@ tree - a stale CLI deploy overwrote the live site on 2026-08-29. See CLAUDE.md.
 | **`embed_fit.py` gains `encoder='hallelu'` / CLI `--hallelu` (NEW 2026-12-21, offline) — a THIRD encoder, testing whether a newer/bigger-corpus Hebrew MLM model (HalleluBERT, LREC 2026, ~49GB pretraining vs AlephBERT's ~10GB) fixes the mean-pooling anisotropy problem WITHOUT `sts`'s explicit sentence-similarity fine-tuning, isolating "model scale/recency" from "training objective" as two different candidate explanations for the standing regression** | Research (RESEARCH.md) found and confirmed reachable (`HalleluBERT/HalleluBERT_base`, no auth, standard `transformers` RoBERTa). OUT-OF-BAND spot check (same discipline as 2026-12-15) came back NEGATIVE, not positive: mean-pooled HalleluBERT scores שמח/עצוב (antonyms, 0.868) ABOVE שמח/מאושר (synonyms, 0.850) — wrong direction — and מלך/שליט (0.855) barely above מלך/בננה (0.828), a much smaller gap than bare AlephBERT shows on the SAME pairs, measured side by side this run (0.740 vs 0.681; 0.681 vs 0.502, right direction, bigger gaps both times). Wired in anyway (mean-pooled like `alephbert`, own loader/cache, 4 new selftest cases, all pass) to get a real on-task number rather than stop at the spot check. A fresh, independent, FULL 28/28 transcription of 2026-05-29 (`grid_tools.py validate` OK, `build_dataset.py` 0 len mismatches/0 missing against real bootstrapped 14across gold, `candidates.py recall --no-culture --no-retrieval` reproduces the canonical **3.6% (1/28)** exactly). **MEASURED on the one real recall-hit clue (2D `יחפניות`): `--dict-only --hallelu` MRR 1.000→0.500 (rank 1→2) — a REGRESSION, not the no-op `--dict-only --sts` produces on this same clue; bare `--hallelu` (no dict_only): MRR 1.000→0.040 (rank 1→25), WORSE than bare `alephbert`'s own standing regression on this exact clue (1.000→0.067, rank 1→15).** `--surface-penalty` changes nothing (this clue's candidates never trip that check, same as `sts`). AUDITED: `lexicon.held_out_answers()`/`retrieve_defs.held_out()` both re-confirmed to block all 28 of this puzzle's own gold answers; no forbidden reads (gold via bootstrap's real 14across scrape, clue text from the public CDN image only); no implausible jump (every number here is WORSE than the standing baseline, the opposite direction a leak would produce); all 6 affected selftests re-run clean | not yet a target — a real, falsified hypothesis (newer/bigger Hebrew MLM pretraining alone does not fix, and on both tests here makes WORSE, the anisotropy problem `sts`'s sentence-similarity fine-tuning fixed): MLM scale/recency is not a substitute for an explicit sentence-similarity training objective for this module's use case; `sts` remains this module's best-measured encoder; see log |
 | **`embed_fit.py` `surface_penalty` bug fix (NEW 2026-12-23, offline)** | `SURFACE_WORD_EXEMPT_MECHANISMS` blanket-exempted `hidden` alongside `homograph`, which meant the flag never penalized `מחלה` (mechanism='hidden') on clue 11A of 2026-05-21 — the EXACT clue that motivated building `surface_penalty` in the first place (2026-12-19/20). Fixed (now `{'homograph'}` only, since a genuine hidden find can never equal a whole clue word and so never triggers the check anyway). MEASURED, controlled before/after on a fresh 2026-05-21 transcription (28/28 clues, 0 mismatches): 11A rank **5→4** once correctly pinned, 18D unaffected (unrelated cause), combined MRR over the puzzle's 2 recall-hit clues **0.225→0.250**; puzzle-wide surface-decoy pins rose 4→**11** across 8 clues once `hidden` stopped getting a free pass | not yet a target — a correctness fix to a diagnostic tool's own contract, not a coverage lever; small measured gain, see log |
 | **`embed_fit.py` gains `surface_contains` / CLI `--surface-contains` (NEW 2026-12-24, offline) — closes 2026-12-20's OTHER named next step (left open through 2026-12-21/23): "extend `is_clue_surface_word` to flag a candidate that merely CONTAINS clue vocabulary"** | `is_clue_surface_word(..., contains=True)` additionally flags a candidate that EMBEDS a clue word (length >= 3) as a substring, not just one equal to it — reaches multi-word (`charade`/`segment_charade`) padding decoys the exact-match check structurally cannot. AUDITED BEFORE THE NUMBER WAS FINAL: raw `contains=True` over-fired on `anagram` candidates that coincidentally share a substring with the fodder they were built from (not a genuine decoy) — found via a concrete real example (2D `באמריקה`, a correct anagram of `באמרי קה`, demoted only because it starts the same as the clue's own word `באמרי`). Fixed with `SURFACE_CONTAINS_EXTRA_EXEMPT={'anagram'}` plus a `segment_charade`-specific refinement (`_segment_charade_all_anagram()`: exempt only when EVERY part of its fodder is anagram-tagged, since a mixed anagram+hidden/reversal/substitution part keeps real decoy risk). MEASURED, controlled before/after on a freshly transcribed 2026-06-05 (28/28 clues, 0 mismatches, real 14across gold): surface-decoy clues/pins **1/1 (exact-match baseline) → 7/8 (contains, fully refined)** — every remaining flagged candidate audited to carry at least one genuinely literal (non-anagram) part. Recall@N was 0/28 this run (no retrieval corpus built today — bootstrap.sh doesn't fetch `private_defs`), so no MRR/rank number was available; this is a pool-composition diagnostic, not a solve-quality number | not yet a target — a correctness-scoped extension with its own audited false-positive found and fixed before shipping; no recall-hit clue to measure MRR against this run, see log |
+| **`surface_contains` FIRST MEASURED RANK GAIN (NEW 2027-01-02, offline)** — the standing gap named in every embed_fit.py entry since 2026-12-20 ("a puzzle/clue where a surface-decoy candidate directly competes with gold in the same slot") | Fresh, fully audited 27/28-clue transcription of **2026-05-29** (the canonical dev puzzle; clue 19A excluded, transcription genuinely ambiguous, disclosed not guessed) + a fresh `private_defs`/mordo crawl (19,347 raw pairs). Mechanical-only recall **3.7% (1/27)**, retrieval added nothing new this run (still 1/27) — the one hit is the historical 2D `יחפניות` anagram. In `dict_only=True` mode (every prior measurement's setting) that hit already sits at rank 1, nothing to rescue — consistent with every prior entry. In **`dict_only=False`** (bare embedding, never tried with a recall-hit clue before): a `hidden` candidate built by literally concatenating the clue's own adjacent words (`פחות`+`יין` → `פחותיינ`) outranks gold via raw cosine similarity (the textbook lexical-overlap distractor). `surface_contains` demotes it: gold rank **6→5, MRR 0.167→0.200**. Isolated to the 2026-12-24 extension specifically: EXACT-match-only mode leaves gold at rank 6 (MRR unchanged) — only `contains=True` can catch this decoy, since its fodder is a two-word concatenation, not a single whole clue word | not yet a target — first real (if modest, one-position) MRR gain this check has produced; does not reach rank 1 alone (other pure-anagram letter-permutation strings still outrank gold via the same anisotropy this module's encoder-search lineage has been fighting since 2026-12-15), see log |
 
 Baseline for comparison: v2 = 41% raw with untraceable errors.
 
-Last lever added (2026-12-24): **extended `embed_fit.py`'s `surface_penalty` check
+Last lever added (2027-01-02): **the first direct measurement that `surface_contains`
+(shipped 2026-12-24) moves a real recall-hit clue's rank, not just a pool-composition
+count** — closing the gap named in every embed_fit.py entry since 2026-12-20. No new
+mechanism was built; this is a measurement-and-audit run on a fresh transcription, the
+same accepted shape as several prior levers (e.g. 2026-08-26/08-30's "re-measure on a
+new puzzle" entries). Branched from `origin/daily/2026-12-24-work` (PR #160, the chain
+tip) — `main` is still frozen pre-solver-work (see the backlog note at the end of this
+entry; not repeated in full since 2026-12-21/22 already pushed a direct notification).
+
+RESEARCH first (RESEARCH.md). "embedding reranker lexical overlap distractor surface
+form similarity 2027 fix mitigation": two new citations beyond the Hagström et al. 2025
+paper logged four times already — arXiv:2609.01556 ("Retrieved but not ranked: surface-
+form bias in structural retrieval..."), a 2026 paper confirming the same distortion in
+embedding similarity generally (not retrieval-specific), corroborating rather than
+merely repeating the standing diagnosis; and arXiv:2602.19969 (ReAttn), which proposes
+reweighting a candidate's score by how DISTINCTIVE its overlapping tokens are across the
+WHOLE candidate set, a genuinely different mitigation shape than this project's flat,
+rule-based exemption list — named as a future redesign candidate, not built today (this
+run's own measurement shows the existing rule-based check already works on its first
+real test, so no redesign was motivated). "cryptic crossword definition fit candidate
+reranking embedding 2027": found and checked directly a public project
+(vwintumich.github.io/ccc-project) doing the same "rank candidates by embedding cosine
+similarity to a clue's definition span" as this module, independently arrived at — it
+assumes a definition span is already segmented out, the exact premise `defspan.py`
+struck for this setter 2026-08-19, so not a transferable technique, just a parallel
+effort worth naming.
+
+BOOTSTRAP: `./bootstrap.sh --dev-only` succeeded FULLY — 52/52 puzzles, 1,457 clues,
+real crowd `by_date` data, no 14across bot-wall. Reverted the smaller
+`solver/lex/substitutions.json` rebuild (445 vs the committed 2,220+ head words) via
+`git checkout --` per the standing warning.
+
+TRANSCRIPTION: freshly transcribed **2026-05-29**, the project's own canonical dev
+puzzle (first used 2026-08-06), from `data/images/2026-05-28.jpg` — 27 of 28 clues.
+19A's clue text could not be read with confidence after repeated re-crops at maximum
+zoom (the word after "מחוץ ל-" straddles the printed column's own right-hand edge in a
+way no crop could fully resolve); EXCLUDED rather than guessed, matching this project's
+established practice for a genuinely ambiguous fragment (e.g. 2026-06-26's log). Every
+one of the other 27 enum sums was validated against `data/grids/2026-05-29.json`'s
+GRID-DERIVED slot length (`solver/grid_tools.py validate`) before any gold answer was
+touched: **0/27 mismatches**, and `solver/build_dataset.py`'s join against the real,
+bootstrapped `data/answers/by_date/2026-05-29.json` independently confirms **0 len
+mismatches, 0 missing answers** across all 27 rows — both checks passing is strong,
+independent confirmation the transcription is correct, beyond the enum math alone.
+
+CORPUS: `scraper/crawl_defs.py mordo` re-crawled fresh (gitignored, redone every run,
+as always): **19,347 raw pairs**, stopped at a 300s budget, not exhausted (disclosed,
+not claimed complete). `crawl_defs.py note` was NOT run this run (the mordo-only corpus
+was enough to reproduce the canonical baseline and today's lever did not need a bigger
+index — time went to the transcription/measurement/audit cycle instead).
+
+MEASURED (executed, not estimated). `python3 solver/candidates.py recall
+data/dataset/clues.jsonl dev [--no-culture] [--no-retrieval]`: mechanical-only **3.7%
+(1/27)** — the historical 2D `יחפניות` anagram hit, exactly reproducing this puzzle's
+standing number (scaled for 27 vs 28 clues; same single hit every prior independent
+transcription of this puzzle has found since 2026-08-06) — strong cross-check that
+today's transcription is correct. `+ retrieval_candidates`: still 1/27, no new hit this
+run (today's smaller, mordo-only corpus did not happen to reproduce the historical
+26A `פחותאבלכואב` retrieval hit some larger-corpus runs have found on this puzzle —
+disclosed, not concerning, since that hit was never this run's target).
+
+THE LEVER. Every prior `embed_fit.py eval` run against this clue used `--dict-only`
+(the module's own established default setting for a real MRR/rank number), under which
+2D's gold already sits at rank 1 before any reranking — there has never been room to
+measure a RANK gain on a recall-hit clue, only pool-composition counts, on any puzzle
+tried since 2026-12-20. Tested `dict_only=False` for the first time against this real
+recall-hit clue (the setting every diagnostic-only run before today used incidentally,
+never deliberately checked against a hit): **`python3 solver/embed_fit.py eval
+data/dataset/clues.jsonl dev --sts`** (bare, no surface check) — gold `יחפניות` drops to
+**rank 6, MRR 0.167**. Inspected the full ranked list directly: a `hidden`-mechanism
+candidate `פחותיינ` (built by literally concatenating the clue's own adjacent words
+`פחות`+`יין`, both real standalone words 3 tokens apart in "פוחזות אלו צורכות דוקא
+פחות יין") sits at **rank 3**, scoring 0.3155 against gold's 0.2554 — textbook
+surface-overlap distractor behaviour (Hagström et al. 2025; RESEARCH.md's new
+2609.01556 citation today).
+
+`--sts --surface-penalty --surface-contains`: **gold moves to rank 5, MRR 0.200** — the
+decoy `פחותיינ` is correctly pinned to the sentinel and no longer competes. Isolated the
+gain precisely: `--sts --surface-penalty` WITHOUT `--surface-contains` (exact-match-only,
+2026-12-20's original check) leaves gold at **rank 6, MRR unchanged** — confirmed
+directly that `is_clue_surface_word(clue, 'פחותיינ', contains=False)` returns `False`
+(the fodder is a two-word concatenation, never equal to one whole clue word) while
+`contains=True` returns `True`. The gain is attributable to the 2026-12-24 extension
+specifically, not the original exact-match check it built on.
+
+AUDIT (mandatory gate). `lexicon.held_out_answers()` and `retrieve_defs.held_out()`
+both directly re-confirmed (computed set difference, not assumed) to block all 27 of
+this puzzle's own gold answers (`gold_norm - blocked` empty for both). No forbidden
+reads: 14across read only through bootstrap's own sanctioned scrape; clue text
+transcribed solely from the public Haaretz CDN image; no verbatim clue-text search, no
+solution site, no other image reads; the one excluded clue (19A) was left out rather
+than guessed from any other source. No implausible jump to explain: MRR moved 0.167 to
+0.200 (+0.033), rank moved one position (6→5) — both small, fully mechanically
+explained by one candidate's pin, nowhere near the project's own ~15-point suspicion
+bar (and this is a rank/MRR number, not a percentage-point recall figure, so the bar
+applies loosely at best — flagged for completeness, not because the move is remotely
+close to it). All 6 affected selftests (`embed_fit.py` incl. the new 2027-01-02 case,
+`candidates.py`, `lexicon.py`, `retrieve_defs.py`, `substitutions.py`, `prove.py` — the
+last with its one pre-existing, unrelated `is_homophone` print, exit code 0) re-run
+clean.
+
+A new selftest case (`embed_fit.py selftest`) freezes this exact clue/candidate pair as
+a permanent regression check: without the fix the decoy provably outscores gold via the
+real model; with it, the decoy is pinned and can never compete. Same discipline
+2026-12-24 used for its own `באמריקה` example — real, disclosed clue text (public, from
+the image) and a candidate pair, not the puzzle's full gold key.
+
+HONEST READ: a real, measured, fully-audited, small positive result — the first time
+this project has shown `surface_contains` change an actual recall-hit clue's RANK
+rather than only count how often a decoy exists in a pool. It does not reach rank 1
+(the clue is still not "solved" by reranking alone — three other pure-anagram letter-
+permutation strings still outrank gold, the same raw-anisotropy problem this module's
+whole encoder-search lineage, 2026-12-10 through 2026-12-21, has been fighting and has
+not fully solved). One clue on one puzzle is a small sample; the honest claim is
+narrow — "the mechanism can and does move a real rank, by one position, on its first
+genuine test" — not "this fixes embed_fit.py's residual anisotropy problem."
+
+NOT DONE, honestly: did not crawl `note.co.il` for a bigger retrieval index (today's
+corpus was sufficient for the measurement actually made; a bigger corpus might surface
+more recall-hit clues to test this exact interaction on, a concrete next step); did not
+find a second recall-hit clue on a different puzzle where the same interaction occurs
+(today's one clue is the only data point so far — the standing gap is CLOSED in the
+sense of "it has happened and been measured once," not "it is now well-characterized
+across puzzles"); did not extend `_contains_mode_exempt` to `container`/`substitution`/
+plain `charade` (2026-12-24's own named next step — this puzzle's pool happened to carry
+no pins on those mechanisms to audit, a genuine absence, not a skip); did not attempt
+ReAttn's relative-distinctiveness reweighting (RESEARCH.md, named as a future redesign
+candidate, not motivated by today's clean positive result on the existing rule-based
+check); did not act on the 150+-PR backlog beyond branching from the latest chain tip
+(only the project owner can merge or close a PR; not re-flagging in full today per
+2026-12-21/22's own disclosed reasoning that a direct notification, not an N+1th PR-body
+repeat, is the right channel — checked `gh api .../pulls` this run: 114 open, still
+zero merged since 2026-08-30, now 4+ months); did not merge or otherwise act on any PR.
+
+Previous lever (2026-12-24): **extended `embed_fit.py`'s `surface_penalty` check
 from exact whole-clue-word equality to also flag a candidate that merely EMBEDS a
 clue word** (`is_clue_surface_word(..., contains=True)` / CLI `--surface-contains`),
 closing 2026-12-20's second named next step (left open through 2026-12-21/23: "extend
@@ -13461,3 +13596,27 @@ Measure each lever on dev (fixed enums) with run_eval.py before/after; one lever
   did not extend the check to flag CONTAINED clue vocabulary (2026-12-20's other named
   next step, a separate, harder, deliberately-untouched design question); did not touch
   the 110+-PR backlog beyond branching from the latest chain tip; did not merge any PR.
+- 2027-01-02: first direct measurement that `embed_fit.py`'s `surface_contains`
+  (2026-12-24) moves a real recall-hit clue's rank, not just a pool-composition count —
+  closing the standing gap named since 2026-12-20. Fresh 27/28-clue transcription of the
+  canonical dev puzzle 2026-05-29 (19A excluded, genuinely ambiguous, disclosed); 0/27
+  enum mismatches against both grid geometry and the real bootstrapped answer key.
+  Mechanical recall 3.7% (1/27, the historical 2D `יחפניות` anagram hit). In `dict_only`
+  mode (every prior run's setting) that hit is already rank 1 — nothing to rescue. In
+  bare `dict_only=False` mode (tried for the first time against a real hit): gold drops
+  to rank 6 because a `hidden` candidate built by concatenating the clue's own adjacent
+  words (`פחות`+`יין`) outscores it via raw cosine similarity — a textbook lexical-
+  overlap distractor. `surface_contains` pins that decoy: gold moves to rank 5 (MRR
+  0.167→0.200); exact-match-only mode leaves it at rank 6, isolating the gain to the
+  2026-12-24 extension specifically. A new, frozen selftest case reproduces this exact
+  clue/candidate pair as a permanent regression check. Audited: held-out blocks all 27
+  gold answers; no forbidden reads; no implausible jump (one rank position, disclosed as
+  such); 6 affected selftests clean. Small, honest, real — does not reach rank 1 (other
+  pure-anagram strings still outrank gold via this module's standing anisotropy
+  problem). Research: two new 2026 citations (arXiv:2609.01556 corroborating the
+  surface-bias phenomenon generally; arXiv:2602.19969's relative-distinctiveness
+  reweighting as a named-not-built alternative mitigation shape). Branched from
+  `daily/2026-12-24-work` (PR #160); `gh api .../pulls` still shows 114 open, 0 merged
+  since 2026-08-30. NOT DONE: no second recall-hit-clue data point; no
+  `container`/`substitution`/`charade` audit (this puzzle's pool had none to check); no
+  PR merged or closed.

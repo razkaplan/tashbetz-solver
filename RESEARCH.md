@@ -4693,3 +4693,50 @@ Net: no new technique found, for the fourth consecutive research pass on this it
 project already found and fixed by hand, never offering a purpose-built alternative.
 Proceeding with today's own internal, code-level lever (CONTAINS-mode surface check)
 rather than another literature sweep.
+
+## 2027-01-02
+
+Two searches, ahead of today's lever (the first direct measurement of whether
+`surface_contains` — shipped 2026-12-24 — ever moves a real recall-hit clue's rank,
+the standing gap named in every embed_fit.py entry since 2026-12-20).
+
+"embedding reranker lexical overlap distractor surface form similarity 2027 fix
+mitigation": no 2027 paper exists yet (current knowledge only reaches early 2027), but
+two genuinely new citations surfaced beyond the Hagström et al. (2025, arXiv:2502.17036)
+paper already logged four times. (1) arXiv:2609.01556, "Retrieved but not ranked:
+surface-form bias in structural retrieval, from mathematics to agent trajectories"
+(2026) — reports that surface-form overlap distorts embedding similarity and can
+miscalibrate similarity-based evaluation generally (not retrieval-specific), which is a
+direct, if general, confirmation that today's finding (a candidate built by literally
+concatenating clue words scores artificially high) is an instance of a named, studied
+phenomenon, not a one-off quirk of this corpus. (2) arXiv:2602.19969, "ReAttn: Improving
+Attention-based Re-ranking via Attention Re-weighting" — proposes down-weighting a
+candidate's score by how DISTINCTIVE its overlapping tokens are across the whole
+candidate SET (rather than a fixed exemption list), which is a genuinely different
+mitigation shape than this project's rule-based `is_clue_surface_word`/
+`SURFACE_CONTAINS_EXTRA_EXEMPT` approach — worth naming as a candidate redesign if the
+current rule-based approach is ever judged too narrow (see NOT DONE below), not
+attempted today (it needs a per-clue candidate-set-relative score, a different
+computation shape than a flat per-candidate penalty, and this run's measurement
+disclosed below did not motivate that redesign — the existing rule-based check already
+produced a clean, real, measured gain on its first genuine test).
+
+"cryptic crossword definition fit candidate reranking embedding 2027": nothing newer
+than the same Andrews & Witteveen / Hill-et-al. family. One new, directly on-topic find
+not previously logged: a public project, vwintumich.github.io/ccc-project ("clue
+misdirection" retrieval analysis), ranks ~45K candidate answer words by cosine
+similarity to each clue's DEFINITION-SPAN embedding and records where the true answer
+lands — the same "rank@N via embedding cosine similarity" shape as this project's
+`embed_fit.py`, independently arrived at. Checked directly (the page itself, not just
+the search summary): it assumes a definition span is already segmented out of the clue
+(this project's own `defspan.py` struck that premise 2026-08-19 for THIS setter,
+indicator-density classification scoring worse than chance), and gives no numbers on
+whether embedding cosine similarity alone beats a BM25/lexical baseline for the
+misdirection problem specifically — an interesting parallel effort, not a transferable
+technique or a number to compare against.
+
+Net: the general phenomenon today's measurement instantiates is now corroborated by a
+second, 2026-dated, non-retrieval-specific source (2609.01556), and one concrete
+alternative mitigation shape (2602.19969's relative-distinctiveness reweighting) is
+named for the future without being built today, since today's own measurement (see
+DAILY.md) shows the existing rule-based check already works on its first real test.
